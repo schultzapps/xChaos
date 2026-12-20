@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag like v0.1.0 (matching AppVersion in internal/proto/messages.go)
 # to build everything and create a DRAFT release. Review it on GitHub, then
-# press Publish.
+# press Publish. Or publish a release on GitHub with a new tag: the files are
+# then built and added to that release a few minutes later.
 on:
   push:
     tags: ['v*']
@@ -35,9 +36,13 @@ jobs:
           "$(go env GOPATH)/bin/go1.20.14" download
       - name: Build
         run: GO_LEGACY="$(go env GOPATH)/bin/go1.20.14" scripts/build.sh
-      - name: Create draft release
+      - name: Create draft release (or add the files to one made on GitHub)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --draft --generate-notes --title "xChaos $GITHUB_REF_NAME"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --draft --generate-notes --title "xChaos $GITHUB_REF_NAME"
+          fi
