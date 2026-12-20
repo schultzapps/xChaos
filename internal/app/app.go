@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -50,6 +51,13 @@ type App struct {
 	quit     chan struct{}
 	quitOnce sync.Once
 	reach    Reach
+	npcap    npcapStatus
+}
+
+// npcapStatus tracks the "Install Npcap" button (Windows).
+type npcapStatus struct {
+	State string // "", working, installer, done, error
+	Msg   string
 }
 
 // Options configures New.
@@ -228,6 +236,77 @@ func (a *App) Brief() Brief {
 		b.Text = "Connecting…"
 	}
 	return b
+}
+
+// NeedNpcap reports whether the console should offer to install Npcap.
+func (a *App) NeedNpcap() bool {
+	return !a.demo && capture.CanInstallNpcap() && !capture.NpcapInstalled()
+}
+
+func (a *App) setNpcap(state, msg string) {
+	a.mu.Lock()
+	a.npcap = npcapStatus{State: state, Msg: msg}
+	a.mu.Unlock()
+}
+
+// InstallNpcap downloads Npcap's official installer and opens it, in the
+// background. Once Npcap is installed, a running client restarts so packet
+// capture starts, with no need to restart xChaos.
+func (a *App) InstallNpcap() error {
+	if !a.NeedNpcap() {
+		return errors.New("Npcap is already installed")
+	}
+	a.mu.Lock()
+	if st := a.npcap.State; st == "working" || st == "installer" {
+		a.mu.Unlock()
+		return errors.New("Npcap is already being installed")
+	}
+	a.npcap = npcapStatus{State: "working", Msg: "Starting…"}
+	a.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		defer cancel()
+		go func() {
+			select {
+			case <-a.quit:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		err := capture.InstallNpcap(ctx, func(step string) { a.setNpcap("working", step) })
+		if err != nil {
+			a.setNpcap("error", err.Error())
+			a.Logf("error", "Npcap install: "+err.Error())
+			return
+		}
+		a.setNpcap("installer", "Npcap's installer is open. Click Yes if Windows asks, keep the default options and click Install. xChaos continues by itself when it's done.")
+		a.Logf("info", "Opened the Npcap installer (downloaded from npcap.com, signature checked)")
+		deadline := time.Now().Add(30 * time.Minute)
+		for time.Now().Before(deadline) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			if !capture.NpcapInstalled() {
+				continue
+			}
+			// The driver finishes installing just after its files appear.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(10 * time.Second):
+			}
+			a.setNpcap("done", "Npcap is installed.")
+			a.Logf("info", "Npcap is installed")
+			if a.Running() {
+				a.Restart()
+			}
+			return
+		}
+		a.setNpcap("", "") // installer closed without installing: offer the button again
+	}()
+	return nil
 }
 
 // Restart stops and starts with the current settings.
@@ -479,7 +558,7 @@ func captureHelp(err error) string {
 	case errors.Is(err, capture.ErrPermission):
 		return capture.PermissionHelp()
 	case errors.Is(err, capture.ErrNoDriver):
-		return "Npcap is not installed. Install it from https://npcap.com (default options, leave \"Restrict driver's access to Administrators\" unchecked), then restart xChaos."
+		return "Npcap is not installed. Click Install Npcap on the Overview tab, or install it yourself from https://npcap.com with the default options."
 	case errors.Is(err, capture.ErrUnsupported):
 		return err.Error()
 	}

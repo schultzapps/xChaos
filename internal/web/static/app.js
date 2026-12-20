@@ -223,6 +223,16 @@ function setTab(t) {
 }
 
 // ---------- overview ----------
+// "Install Npcap" button with live progress (Windows without Npcap).
+function npcapInstall() {
+  const st = S.app.npcap_state || '';
+  const busy = st === 'working' || st === 'installer';
+  return el('div', { class: 'row', style: 'margin-top:10px' },
+    el('button', { type: 'button', class: 'btn primary small', text: busy ? 'Installing Npcap…' : 'Install Npcap', disabled: busy,
+      onclick: () => act('/api/npcap/install') }),
+    S.app.npcap_msg ? el('span', { class: st === 'error' ? 'q-bad small' : 'muted small', text: ' ' + S.app.npcap_msg }) : null);
+}
+
 function alertList() {
   if (!S.alerts.length) {
     return el('div', { class: 'all-good' }, S.running && S.status.state === 'connected'
@@ -233,7 +243,8 @@ function alertList() {
     el('div', { class: 'alert ' + a.sev },
       el('div', { class: 't', text: a.title }),
       a.detail ? el('div', { class: 'd', text: a.detail }) : null,
-      a.fix ? el('div', { class: 'f', text: a.fix }) : null)));
+      a.fix ? el('div', { class: 'f', text: a.fix }) : null,
+      a.code === 'no-npcap' ? npcapInstall() : null)));
 }
 
 function ipCell(list, clash, emptyText) {
@@ -374,6 +385,7 @@ function viewNetwork() {
       el('dt', { text: 'Capture' }), el('dd', { class: cap.state === 'ok' || cap.state === 'sim' ? 'q-good' : 'q-bad', text: cap.state === 'ok' ? 'Running' : cap.state === 'sim' ? 'Simulated' : 'Not running' }),
       el('dt', { text: 'Driver' }), el('dd', { text: cap.lib || '—' })),
     cap.err ? el('p', { class: 'q-bad', text: cap.err }) : null,
+    S.app.need_npcap ? npcapInstall() : null,
     cap.state === 'error' && S.app.can_fix_capture ? el('button', { class: 'btn small', text: 'Grant capture access', onclick: async () => {
       if (await act('/api/fix-capture', null, 'Access granted. Restarting…')) act('/api/restart');
     } }) : null);

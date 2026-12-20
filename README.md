@@ -27,7 +27,7 @@ Download the right file from the [Releases](../../releases) page:
 | Windows 10 or 11 | `xChaos-windows-x64.exe` (or `-arm64` on ARM laptops) |
 | Windows 7, 8 or 8.1 | `xChaos-windows7-x64.exe` (`-x86` for 32-bit Windows) |
 
-**Windows:** first install [Npcap](https://npcap.com/#download), the free packet driver Wireshark also uses. Keep the installer's default options. The first time you run xChaos, Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** (xChaos isn't code-signed).
+**Windows:** xChaos needs [Npcap](https://npcap.com/#download), the free packet driver Wireshark also uses. Its license doesn't allow bundling it, so if it's missing, xChaos shows an **Install Npcap** button: it downloads the official installer from npcap.com, checks that Nmap Software signed it, and opens it. Click **Yes** if Windows asks, keep the default options and click **Install**; xChaos carries on by itself when it's done. (Or install Npcap yourself first.) The first time you run xChaos, Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** (xChaos isn't code-signed).
 
 **Mac:** unzip and drag **xChaos** to Applications. The first time you open it, macOS says it can't check xChaos for malicious software, because it isn't from the App Store or a paid Apple developer account. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. (On macOS 14 and older, you can instead right-click the app and choose **Open**.) If xChaos says it can't capture packets, click **Grant capture access** in the console. It asks for your Mac password and lasts until you restart.
 

@@ -96,25 +96,26 @@ func (s *Server) handler() http.Handler {
 	mux.Handle("/guide.js", files)
 	mux.HandleFunc("/guide", s.authed(s.guide))
 	api := map[string]func(http.ResponseWriter, *http.Request){
-		"/api/ping":         s.ping,
-		"/api/state":        s.state,
-		"/api/stream":       s.stream,
-		"/api/interfaces":   s.interfaces,
-		"/api/diagnostics":  s.diagnostics,
-		"/api/start":        s.post(s.start),
-		"/api/stop":         s.post(s.stop),
-		"/api/restart":      s.post(s.restart),
-		"/api/config":       s.post(s.setConfig),
-		"/api/reset":        s.post(s.reset),
-		"/api/check-invite": s.post(s.checkInvite),
-		"/api/host":         s.post(s.host),
-		"/api/new-code":     s.post(s.newCode),
-		"/api/detect-ip":    s.post(s.detectIP),
-		"/api/portmap":      s.post(s.retryPortMap),
-		"/api/trace":        s.post(s.trace),
-		"/api/xbox/forget":  s.post(s.forgetXbox),
-		"/api/fix-capture":  s.post(s.fixCapture),
-		"/api/quit":         s.post(s.quit),
+		"/api/ping":          s.ping,
+		"/api/state":         s.state,
+		"/api/stream":        s.stream,
+		"/api/interfaces":    s.interfaces,
+		"/api/diagnostics":   s.diagnostics,
+		"/api/start":         s.post(s.start),
+		"/api/stop":          s.post(s.stop),
+		"/api/restart":       s.post(s.restart),
+		"/api/config":        s.post(s.setConfig),
+		"/api/reset":         s.post(s.reset),
+		"/api/check-invite":  s.post(s.checkInvite),
+		"/api/host":          s.post(s.host),
+		"/api/new-code":      s.post(s.newCode),
+		"/api/detect-ip":     s.post(s.detectIP),
+		"/api/portmap":       s.post(s.retryPortMap),
+		"/api/trace":         s.post(s.trace),
+		"/api/xbox/forget":   s.post(s.forgetXbox),
+		"/api/fix-capture":   s.post(s.fixCapture),
+		"/api/npcap/install": s.post(s.installNpcap),
+		"/api/quit":          s.post(s.quit),
 	}
 	for path, h := range api {
 		mux.HandleFunc(path, s.authed(h))
@@ -453,6 +454,14 @@ func (s *Server) forgetXbox(w http.ResponseWriter, r *http.Request, body []byte)
 		return
 	}
 	s.app.ForgetXbox(m)
+	ok(w)
+}
+
+func (s *Server) installNpcap(w http.ResponseWriter, r *http.Request, _ []byte) {
+	if err := s.app.InstallNpcap(); err != nil {
+		writeErr(w, err)
+		return
+	}
 	ok(w)
 }
 

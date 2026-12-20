@@ -21,7 +21,8 @@ import (
 // No cgo is needed, so the same code builds for Windows 7 through 11.
 
 var (
-	wpOnce sync.Once
+	wpMu   sync.Mutex
+	wpDone bool
 	wpErr  error
 	wpLib  string
 	wp     struct {
@@ -49,17 +50,29 @@ func cstr(u uintptr) string {
 
 func cbytes(s string) []byte { return append([]byte(s), 0) }
 
+func wpcapPaths() []string {
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	sys := root + `\System32`
+	return []string{sys + `\Npcap\wpcap.dll`, sys + `\wpcap.dll`}
+}
+
+// loadWpcap loads Npcap once. If Npcap wasn't installed, it tries again on
+// the next call, so installing Npcap works without restarting xChaos.
 func loadWpcap() error {
-	wpOnce.Do(func() {
-		root := os.Getenv("SystemRoot")
-		if root == "" {
-			root = `C:\Windows`
-		}
-		sys := root + `\System32`
+	wpMu.Lock()
+	defer wpMu.Unlock()
+	if wpDone && !errors.Is(wpErr, ErrNoDriver) {
+		return wpErr
+	}
+	wpDone, wpErr = true, nil
+	func() {
 		k32 := syscall.NewLazyDLL("kernel32.dll")
 		loadEx := k32.NewProc("LoadLibraryExW")
 		var h uintptr
-		for _, p := range []string{sys + `\Npcap\wpcap.dll`, sys + `\wpcap.dll`} {
+		for _, p := range wpcapPaths() {
 			if _, err := os.Stat(p); err != nil {
 				continue
 			}
@@ -99,7 +112,7 @@ func loadWpcap() error {
 		wp.freecode = get("pcap_freecode", true)
 		wp.libVersion = get("pcap_lib_version", false)
 		wp.datalink = get("pcap_datalink", true)
-	})
+	}()
 	return wpErr
 }
 

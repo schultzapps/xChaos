@@ -47,6 +47,9 @@ type AppInfo struct {
 	Demo      bool   `json:"demo"`
 	CanFixCap bool   `json:"can_fix_capture"`
 	CfgPath   string `json:"config_path"`
+	NeedNpcap bool   `json:"need_npcap,omitempty"` // Windows without Npcap: offer to install it
+	NpcapStep string `json:"npcap_state,omitempty"`
+	NpcapMsg  string `json:"npcap_msg,omitempty"`
 }
 
 // Status is the headline state shown in the status bar.
@@ -136,9 +139,10 @@ type Alert struct {
 }
 
 // View builds the console state.
-func (a *App) View(withTrace bool) View {
+func (a *App) View(withTrace bool) (v View) {
+	defer a.npcapView(&v)
 	cfg := a.Config()
-	v := View{App: AppInfo{Version: proto.AppVersion, OS: OSName(), Demo: a.demo, CanFixCap: capture.CanFixPermissions(), CfgPath: a.cfgPath},
+	v = View{App: AppInfo{Version: proto.AppVersion, OS: OSName(), Demo: a.demo, CanFixCap: capture.CanFixPermissions(), CfgPath: a.cfgPath},
 		Config: cfg, Invite: a.InviteLink(), Reach: a.Reach()}
 	v.JoinCode, v.CodeWhy = a.JoinCode()
 	v.Config.AdminKey = maskSecret(v.Config.AdminKey)
@@ -191,6 +195,29 @@ func (a *App) View(withTrace bool) View {
 		sort.SliceStable(v.Alerts, func(i, j int) bool { return sevRank(v.Alerts[i].Sev) < sevRank(v.Alerts[j].Sev) })
 	}
 	return v
+}
+
+// npcapView adds the "Install Npcap" offer, which replaces the generic
+// packet-capture alert while Npcap is missing.
+func (a *App) npcapView(v *View) {
+	a.mu.Lock()
+	st := a.npcap
+	a.mu.Unlock()
+	v.App.NpcapStep, v.App.NpcapMsg = st.State, st.Msg
+	if !a.NeedNpcap() {
+		return
+	}
+	v.App.NeedNpcap = true
+	kept := v.Alerts[:0]
+	for _, al := range v.Alerts {
+		if al.Code != "capture" {
+			kept = append(kept, al)
+		}
+	}
+	v.Alerts = append([]Alert{{Sev: "error", Code: "no-npcap", Title: "Install Npcap so xChaos can reach your Xbox",
+		Detail: "On Windows, xChaos needs Npcap, the free packet driver Wireshark also uses. Its license doesn't allow bundling it with xChaos.",
+		Fix:    "Click Install Npcap. xChaos downloads it from npcap.com, checks that Nmap Software signed it, and opens its installer. Click Yes if Windows asks, keep the default options and click Install."}},
+		kept...)
 }
 
 // hostAlerts covers "can my friends reach me?" for the hosting player.

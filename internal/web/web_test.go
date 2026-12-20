@@ -68,6 +68,9 @@ func TestConsoleSecurity(t *testing.T) {
 		{"stop: no custom header", "POST", "/api/stop", good, map[string]string{"Origin": "http://" + good}, true, 403},
 		{"stop: cross-site origin", "POST", "/api/stop", good, map[string]string{"X-xChaos": "1", "Origin": "https://evil.example"}, true, 403},
 		{"stop: no cookie", "POST", "/api/stop", good, post, false, 401},
+		{"npcap install: GET refused", "GET", "/api/npcap/install", good, nil, true, 405},
+		{"npcap install: cross-site origin", "POST", "/api/npcap/install", good, map[string]string{"X-xChaos": "1", "Origin": "https://evil.example"}, true, 403},
+		{"npcap install: no cookie", "POST", "/api/npcap/install", good, post, false, 401},
 		{"index locked without token", "GET", "/", good, nil, false, 401},
 		{"bad token in URL gives no cookie", "GET", "/?t=nope", good, nil, false, 303},
 	}
