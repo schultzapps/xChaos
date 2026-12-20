@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xChaos</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="statusbar">
+  <div class="brand"><img src="/icon.svg" alt="" class="logo"><span>xChaos</span></div>
+  <div class="status" id="status">
+    <span class="dot" id="status-dot"></span>
+    <div class="status-text">
+      <div class="status-state" id="status-state">Loading…</div>
+      <div class="status-msg" id="status-msg"></div>
+    </div>
+  </div>
+  <dl class="facts" id="facts"></dl>
+  <div class="controls">
+    <button id="btn-start" class="btn primary">Start</button>
+    <button id="btn-restart" class="btn">Restart</button>
+    <button id="btn-stop" class="btn danger">Stop</button>
+  </div>
+</header>
+<div id="demo-banner" class="demo-banner" hidden>Demo mode: four simulated players. Ghost and Viper have an IP conflict. Echo is on Wi-Fi, has a flaky link to Viper, and its PC is simulated as compromised, so watch the security filter block its frames.</div>
+<div id="disconnected" class="disconnected" hidden>Lost contact with the xChaos app. Is it still running?</div>
+<nav class="tabs" id="tabs">
+  <button data-tab="overview" class="active">Overview <span class="badge" id="badge-alerts" hidden></span></button>
+  <button data-tab="connections">Connections</button>
+  <button data-tab="network">My Network</button>
+  <button data-tab="host" id="tab-host">Host</button>
+  <button data-tab="log">Log</button>
+  <button data-tab="packets">Packets</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+<main id="main"></main>
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

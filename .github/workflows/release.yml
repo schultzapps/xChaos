@@ -1,0 +1,43 @@
+name: Release
+
+# Push a tag like v0.1.0 (matching AppVersion in internal/proto/messages.go)
+# to build everything and create a DRAFT release. Review it on GitHub, then
+# press Publish.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14 # Apple Silicon: needed for the Mac app bundle
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Tag must match the app version
+        run: |
+          v=$(grep -o 'AppVersion = "[^"]*"' internal/proto/messages.go | cut -d'"' -f2)
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match AppVersion $v"; exit 1
+          fi
+      - name: Test
+        run: go test ./...
+      - name: Install Go 1.20.14 for the Windows 7/8 builds
+        run: |
+          go install golang.org/dl/go1.20.14@latest
+          "$(go env GOPATH)/bin/go1.20.14" download
+      - name: Build
+        run: GO_LEGACY="$(go env GOPATH)/bin/go1.20.14" scripts/build.sh
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --draft --generate-notes --title "xChaos $GITHUB_REF_NAME"

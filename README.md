@@ -1,1 +1,105 @@
 # xChaos
+
+Play Xbox **System Link** games with friends over the internet, as if every console were plugged into the same switch. Built for a small group (4–8 players) playing games like *Splinter Cell: Chaos Theory* on original Xbox and Xbox Series X|S (backward compatibility).
+
+- **Mac (Apple Silicon) and Windows** players play together. Windows 10/11, plus separate builds for Windows 7/8.
+- **No server to rent.** One player hosts from their PC; everyone else types in a short join code.
+- **Full troubleshooting console.** Every player's ping to every other player, Xbox IP conflicts, Wi-Fi warnings, packet loss, a live packet trace, and plain-English fixes.
+- **Locked down.** Only System Link traffic to and from Xboxes crosses the tunnel, and everything is encrypted. See [SECURITY.md](SECURITY.md).
+
+## How it works
+
+Each player runs xChaos on a PC wired to the same router or switch as their Xbox. xChaos listens for the Xbox's System Link packets, encrypts them, and sends them to the other players. Their copies of xChaos put the packets onto their home networks, addressed only to their own Xbox. The consoles think they're on one big LAN.
+
+```
+Xbox ── router ── PC (xChaos)  ⇄  internet  ⇄  PC (xChaos) ── router ── Xbox
+```
+
+Players connect to each other directly when their routers allow it, and through the host's PC when they don't. xChaos picks the path automatically and shows which one each pair uses.
+
+## Install
+
+Download the right file from the [Releases](../../releases) page:
+
+| You have | Download |
+|---|---|
+| Mac with Apple Silicon (M1 or newer), macOS 12+ | `xChaos-mac-arm64.zip` |
+| Windows 10 or 11 | `xChaos-windows-x64.exe` (or `-arm64` on ARM laptops) |
+| Windows 7, 8 or 8.1 | `xChaos-windows7-x64.exe` (`-x86` for 32-bit Windows) |
+
+**Windows:** first install [Npcap](https://npcap.com/#download), the free packet driver Wireshark also uses. Keep the installer's default options. The first time you run xChaos, Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** (xChaos isn't code-signed).
+
+**Mac:** unzip and drag **xChaos** to Applications. The first time you open it, macOS says it can't check xChaos for malicious software, because it isn't from the App Store or a paid Apple developer account. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. (On macOS 14 and older, you can instead right-click the app and choose **Open**.) If xChaos says it can't capture packets, click **Grant capture access** in the console. It asks for your Mac password and lasts until you restart.
+
+## Use
+
+Open xChaos. Its console opens in your web browser. (It runs in the background; open the app again any time to bring the console back.)
+
+1. **Settings:** enter your **gamertag**. Everyone in the session sees it.
+2. **Wire up:** plug your PC and your Xbox into the same router or switch with Ethernet. Wi-Fi on the PC side almost never works for System Link.
+3. **Host or join:**
+   - **Hosting:** choose *Host a session* and press **Start**. The **Host** tab shows your **join code**, e.g. `KQM4-XPA9-FDRW-T3HX`. Text it to your friends. xChaos asks your router to open the hosting port automatically, which works on most home routers. If yours refuses, the Host tab links to a step-by-step guide that fills in your own numbers.
+   - **Joining:** choose *Join a session*, type the code the host sent you, and press **Start**. Upper/lower case and dashes don't matter, and typos are caught right away.
+4. **Play:** on each Xbox, open the game's System Link menu. Everyone's games should appear.
+
+Your settings, including your gamertag and codes, are saved on your computer and load automatically every launch. **Settings → Reset to defaults** puts them back.
+
+### Who should host?
+
+Two different "hosts" are involved, and only one affects gameplay:
+
+- **The xChaos host** (whoever shares the join code) just introduces players to each other. Once players are connected directly, their game traffic doesn't pass through the xChaos host at all. It only does if a pair is shown as *Relayed*.
+- **The game host** (whoever creates the match on their Xbox) is the one with host advantage, exactly as on original Xbox Live and in XLink Kai. That console plays with zero lag, and everyone else plays at their ping to it. xChaos can't remove that; it's how the game works.
+
+The **Overview** tab helps you pick: under the ping grid, **Who should host the match?** ranks players by how far their farthest opponent would be. The top player is the fairest game host. If anyone is *Relayed*, it also helps if the xChaos host and the game host are the same person.
+
+## Troubleshooting
+
+Start with the **Overview** tab. Problems appear at the top with a suggested fix. Common ones:
+
+| Symptom | Likely cause |
+|---|---|
+| "IP address conflict" | Two players' Xboxes have the same LAN IP (e.g. both 192.168.1.101). One of you changes it: a DHCP reservation on your router, or a manual IP on the Xbox. |
+| Xbox "not detected" | The Xbox isn't on the same wired network as the PC, or the game's System Link screen isn't open yet. Or enter the Xbox's MAC in Settings. |
+| Friend stuck on "Connecting…" | The hosting port isn't open. Host tab → **Step-by-step setup guide**. |
+| "CGNAT" warning on the Host tab | The host's internet provider shares addresses, so nobody can connect in. Let someone else host. |
+| High ping / loss between two players | Shown in the ping grid. Wi-Fi, a busy connection, or a relayed path. |
+
+**Log → Download diagnostics** saves a file (your join code removed) that you can send to whoever is helping you.
+
+To explore the console without consoles or friends, run `xchaos demo` from a terminal. It simulates four players with some deliberate problems.
+
+## Run your own always-on server (optional)
+
+Instead of a player hosting, you can run the session server on a VPS or a Raspberry Pi:
+
+```
+xchaos server --public 203.0.113.10 --code-file code.txt
+```
+
+It prints the join code to share. `--code-file` keeps the same code across restarts, and `--admin-key` lets a player kick/lock from their console.
+
+## Build from source
+
+Needs Go (any recent version). There are no third-party dependencies.
+
+```
+go test ./...
+go run . demo
+scripts/build.sh                                     # everything into dist/
+GO_LEGACY=~/go/bin/go1.20.14 scripts/build.sh        # plus the Windows 7/8 builds
+```
+
+The Windows 7/8 builds must be made with **Go 1.20.x**, the last Go version that supports them, so the code avoids newer language features. CI checks this. Tag a version (e.g. `v0.1.0`, matching `AppVersion` in `internal/proto/messages.go`) and GitHub Actions builds everything into a draft release.
+
+| Folder | What's there |
+|---|---|
+| `internal/proto` | Wire format, encryption, join codes |
+| `internal/frame` | Ethernet parsing and the security filter |
+| `internal/server` | Session server: introductions, relay, host controls |
+| `internal/client` | Player engine: capture ↔ peers, paths, pings, reports |
+| `internal/capture` | Packet capture: BPF on Mac, Npcap on Windows |
+| `internal/portmap` | Automatic router setup (UPnP / NAT-PMP) |
+| `internal/app` | Settings, start/stop, diagnostics and alerts |
+| `internal/web` | The browser console (local only) |
+| `internal/demo`, `internal/sim` | Simulated players and Xboxes for the demo and tests |

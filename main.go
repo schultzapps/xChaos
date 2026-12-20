@@ -1,0 +1,252 @@
+// xChaos: System Link tunnelling for a few friends.
+//
+//	xchaos                 open the app (console in your browser)
+//	xchaos demo            explore the console with simulated players
+//	xchaos server [flags]  run a standalone session server (e.g. on a VPS)
+//	xchaos version
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"xchaos/internal/app"
+	"xchaos/internal/demo"
+	"xchaos/internal/proto"
+	"xchaos/internal/server"
+	"xchaos/internal/web"
+)
+
+func main() {
+	args := os.Args[1:]
+	// macOS passes -psn_... when launched from Finder on old systems.
+	if len(args) > 0 && strings.HasPrefix(args[0], "-psn") {
+		args = args[1:]
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "server":
+			runServer(args[1:])
+			return
+		case "demo":
+			runApp(args[1:], true)
+			return
+		case "version", "--version", "-v":
+			fmt.Printf("xChaos %s (%s/%s)\n", proto.AppVersion, runtime.GOOS, runtime.GOARCH)
+			return
+		case "help", "--help", "-h":
+			fmt.Println(usage)
+			return
+		}
+	}
+	runApp(args, false)
+}
+
+const usage = `xChaos ` + proto.AppVersion + ` — Xbox System Link over the internet
+
+  xchaos                 open the app (console opens in your browser)
+  xchaos demo            explore the console with simulated players
+  xchaos server [flags]  run a standalone session server (e.g. on a VPS)
+  xchaos version
+
+App flags:   --no-browser   --ui-port N
+Server flags: run "xchaos server -h"`
+
+type sessionFile struct {
+	Port  int    `json:"port"`
+	Token string `json:"token"`
+	PID   int    `json:"pid"`
+}
+
+func runApp(args []string, demoMode bool) {
+	fs := flag.NewFlagSet("xchaos", flag.ExitOnError)
+	noBrowser := fs.Bool("no-browser", false, "don't open the browser")
+	uiPort := fs.Int("ui-port", 0, "console port (default from settings, 47800)")
+	cfgFlag := fs.String("config", "", "settings file to use (default: your user settings folder)")
+	fs.Parse(args)
+
+	var a *app.App
+	var sessPath string
+	port := *uiPort
+	if demoMode {
+		cfg := demo.Config()
+		a = app.New(app.Options{Config: &cfg, Starter: demo.Start, Demo: true})
+		if port == 0 {
+			port = app.DefaultUIPort + 9
+		}
+	} else {
+		cfgPath, logPath, err := app.Paths()
+		if err != nil {
+			fatal("cannot find a settings folder: %v", err)
+		}
+		if *cfgFlag != "" {
+			if cfgPath, err = filepath.Abs(*cfgFlag); err != nil {
+				fatal("settings file: %v", err)
+			}
+			logPath = strings.TrimSuffix(cfgPath, filepath.Ext(cfgPath)) + ".log"
+		}
+		sessPath = filepath.Join(filepath.Dir(cfgPath), "session.json")
+		a = app.New(app.Options{ConfigPath: cfgPath, LogFile: logPath})
+		if port == 0 {
+			port = a.Config().UIPort
+		}
+		// Single instance: if xChaos is already running, just show it.
+		if focusExisting(sessPath, *noBrowser) {
+			return
+		}
+	}
+
+	ws, err := web.Listen(a, port)
+	if err != nil {
+		ws, err = web.Listen(a, 0) // port busy: take any free one
+		if err != nil {
+			fatal("cannot open the console: %v", err)
+		}
+	}
+	if sessPath != "" {
+		b, _ := json.Marshal(sessionFile{Port: ws.Port(), Token: ws.Token(), PID: os.Getpid()})
+		os.WriteFile(sessPath, b, 0o600)
+		defer os.Remove(sessPath)
+	}
+	go func() {
+		if err := ws.Serve(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			a.Logf("error", "console server: "+err.Error())
+		}
+	}()
+	url := ws.URL()
+	fmt.Printf("xChaos %s console: %s\n", proto.AppVersion, url)
+	a.Logf("info", fmt.Sprintf("xChaos %s started (%s)", proto.AppVersion, app.OSName()))
+	if !*noBrowser {
+		openBrowser(url)
+	}
+	if demoMode || a.Config().AutoStart {
+		a.Start()
+	}
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	select {
+	case <-sig:
+	case <-a.Quit():
+	}
+	a.Stop()
+	ws.Close()
+}
+
+// focusExisting opens the console of an already-running xChaos.
+func focusExisting(path string, noBrowser bool) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var s sessionFile
+	if json.Unmarshal(b, &s) != nil || s.Port == 0 || s.Token == "" {
+		return false
+	}
+	req, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/api/ping", s.Port), nil)
+	req.AddCookie(&http.Cookie{Name: "xchaos_session", Value: s.Token})
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return false
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", s.Port, s.Token)
+	fmt.Println("xChaos is already running:", url)
+	if !noBrowser {
+		openBrowser(url)
+	}
+	return true
+}
+
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("/usr/bin/open", url)
+	case "windows":
+		cmd = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	cmd.Start()
+}
+
+func runServer(args []string) {
+	fs := flag.NewFlagSet("server", flag.ExitOnError)
+	port := fs.Int("port", proto.DefaultPort, "UDP port to listen on")
+	max := fs.Int("max", 8, "maximum players (up to 16)")
+	code := fs.String("code", "", "invite code to use (default: generate one)")
+	codeFile := fs.String("code-file", "", "file that stores the invite code across restarts")
+	adminKey := fs.String("admin-key", "", "lets a player with this key kick/lock from their console")
+	public := fs.String("public", "", "public IP or DNS name, to print a full invite link")
+	bind := fs.String("bind", "", "local IP to listen on (default: all)")
+	fs.Parse(args)
+
+	var secret []byte
+	var err error
+	if *code == "" && *codeFile != "" {
+		if b, err := os.ReadFile(*codeFile); err == nil {
+			*code = strings.TrimSpace(string(b))
+		}
+	}
+	var key *proto.JoinKey
+	if *code != "" {
+		if secret, key, err = (app.HostConfig{Code: *code}).Secret(); err != nil {
+			fatal("invite code: %v", err)
+		}
+	} else {
+		k, err := proto.NewJoinKey()
+		if err != nil {
+			fatal("%v", err)
+		}
+		secret, key = k.Secret(), &k
+		if *codeFile != "" {
+			if err := os.WriteFile(*codeFile, []byte(k.String()+"\n"), 0o600); err != nil {
+				fatal("writing code file: %v", err)
+			}
+		}
+	}
+	logf := func(sev, msg string) { fmt.Printf("%s [%s] %s\n", time.Now().Format("2006-01-02 15:04:05"), sev, msg) }
+	srv, err := server.New(server.Config{Listen: net.JoinHostPort(*bind, strconv.Itoa(*port)), Secret: secret, MaxPlayers: *max,
+		AdminKey: *adminKey, Logf: logf,
+		// A standalone server has no hosting player, even if one connects from this machine.
+		IsHost: func(*net.UDPAddr) bool { return false }})
+	if err != nil {
+		fatal("%v", err)
+	}
+	srv.Run()
+	host := *public
+	if host == "" {
+		host = "YOUR-SERVER-IP"
+	}
+	if ip := net.ParseIP(*public).To4(); ip != nil && key != nil {
+		jc, _ := proto.JoinCode(ip, *port, *key)
+		fmt.Printf("\nJoin code (text it to your friends):\n  %s\n", jc)
+	}
+	fmt.Printf("\nFull invite link (share privately):\n  %s\n\n", proto.Invite{Host: host, Port: *port, Secret: secret}.Link())
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	<-sig
+	srv.Close()
+}
+
+func fatal(f string, a ...interface{}) {
+	fmt.Fprintf(os.Stderr, "xchaos: "+f+"\n", a...)
+	os.Exit(1)
+}
