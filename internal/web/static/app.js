@@ -35,7 +35,8 @@ function svg(tag, attrs) {
 
 let S = null;          // latest state from the app
 let tab = 'overview';
-let es = null;
+let pollTimer = null;
+let pollSeq = 0;
 let settingsLoaded = false;
 let ifaceCache = null;
 
@@ -108,20 +109,38 @@ async function act(path, body, okMsg) {
 }
 
 // ---------- live updates ----------
+// The console asks for the state once a second with short requests, rather
+// than keeping a stream open. Browsers allow only six open connections to
+// one address, so a stream per console window starved new windows and the
+// Settings tab once several were open.
 function connect() {
-  if (es) es.close();
-  es = new EventSource('/api/stream' + (tab === 'packets' ? '?trace=1' : ''));
-  es.onmessage = e => {
-    $('#disconnected').hidden = true;
-    S = JSON.parse(e.data);
-    render();
-  };
-  es.onerror = () => {
-    $('#disconnected').hidden = false;
-    es.close();
-    setTimeout(connect, 2000);
-  };
+  clearTimeout(pollTimer);
+  const seq = ++pollSeq; // a newer connect() (e.g. a tab change) supersedes this loop
+  const next = ms => { if (seq === pollSeq) pollTimer = setTimeout(poll, ms); };
+  async function poll() {
+    if (document.hidden) return next(1000); // no updates for a window nobody is looking at
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    try {
+      const r = await fetch('/api/state' + (tab === 'packets' ? '?trace=1' : ''), { signal: ctl.signal, cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const st = await r.json();
+      if (seq !== pollSeq) return;
+      $('#disconnected').hidden = true;
+      S = st;
+      render();
+      next(1000);
+    } catch (_) {
+      if (seq !== pollSeq) return;
+      $('#disconnected').hidden = false;
+      next(2000);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  poll();
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) connect(); });
 
 // ---------- status bar ----------
 function renderStatus() {
@@ -506,13 +525,20 @@ function check(id, label, checked, hint) {
     el('span', null, label, hint ? el('div', { class: 'hint', text: hint }) : null));
 }
 
+let settingsSeq = 0;
 async function renderSettings() {
   settingsLoaded = true;
-  const c = S.config;
+  const seq = ++settingsSeq;
   const main = $('#main');
   if (!ifaceCache) {
-    try { ifaceCache = await (await fetch('/api/interfaces')).json(); } catch (_) { ifaceCache = { interfaces: [] }; }
+    main.replaceChildren(el('p', { class: 'muted', text: 'Loading settings…' }));
+    let list;
+    try { list = await (await fetch('/api/interfaces')).json(); } catch (_) { list = { interfaces: [] }; }
+    ifaceCache = ifaceCache || list;
+    // The user may have switched tabs, or opened Settings again, meanwhile.
+    if (tab !== 'settings' || seq !== settingsSeq) return;
   }
+  const c = S.config;
   const ifs = ifaceCache.interfaces || [];
   const autoName = (ifs.find(i => i.id === ifaceCache.auto) || {}).name;
   const adapterSel = el('select', { id: 'f-iface' },
