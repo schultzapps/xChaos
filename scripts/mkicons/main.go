@@ -269,10 +269,11 @@ func syso(arch string, sizes []int, draw func(int) image.Image) []byte {
 	dir := func(at, n int) { le.PutUint16(sect[at+14:], uint16(n)) } // all entries are numeric IDs
 	ent := func(at int, id uint32, target int, sub bool) {
 		le.PutUint32(sect[at:], id)
+		t := uint32(target)
 		if sub {
-			target |= 1 << 31
+			t |= 1 << 31 // points to a subdirectory
 		}
-		le.PutUint32(sect[at+4:], uint32(target))
+		le.PutUint32(sect[at+4:], t)
 	}
 	var relocs []uint32 // offsets of data-entry RVAs, fixed up by the linker
 	dir(0, len(types))

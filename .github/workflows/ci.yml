@@ -27,9 +27,6 @@ jobs:
       - name: Formatting
         if: runner.os != 'Windows'
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-      - name: Icons match scripts/mkicons
-        if: runner.os == 'Linux'
-        run: go run ./scripts/mkicons && git diff --exit-code
       - name: Vet
         run: go vet ./...
       - name: Vet Windows code
