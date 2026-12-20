@@ -36,6 +36,11 @@ function svg(tag, attrs) {
 let S = null;          // latest state from the app
 let tab = 'overview';
 let pollTimer = null;
+let mouseDown = false;   // the user may be dragging to select text
+let selChangedAt = 0;    // when the text selection last changed
+document.addEventListener('mousedown', () => { mouseDown = true; });
+document.addEventListener('mouseup', () => { mouseDown = false; });
+document.addEventListener('selectionchange', () => { selChangedAt = Date.now(); });
 let pollSeq = 0;
 let settingsLoaded = false;
 let ifaceCache = null;
@@ -190,9 +195,12 @@ function render() {
   const scroll = window.scrollY;
   const view = { overview: viewOverview, connections: viewConnections, network: viewNetwork, host: viewHost, log: viewLog, packets: viewPackets }[tab];
   if (tab === 'log' && document.activeElement && document.activeElement.id === 'log-filter') return;
-  // Hold still while the user is selecting or has highlighted text to copy.
+  // Hold still while the user is selecting text, and briefly afterwards so
+  // they can copy it. Not longer: a forgotten highlight must not freeze the
+  // view (the status bar above keeps updating either way).
   const sel = window.getSelection();
-  if (sel && !sel.isCollapsed && main.contains(sel.anchorNode)) return;
+  if (sel && !sel.isCollapsed && main.contains(sel.anchorNode) &&
+      (mouseDown || Date.now() - selChangedAt < 5000)) return;
   // The view is rebuilt on every update, so remember which drawers
   // (<details>) are open and open them again afterwards.
   const open = new Set([...main.querySelectorAll('details[open] > summary')].map(x => tab + '|' + x.textContent));
