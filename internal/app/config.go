@@ -120,8 +120,8 @@ func (c *Config) Validate() error {
 		}
 		macs = append(macs, m.String())
 	}
-	if len(macs) > 4 {
-		return errors.New("at most 4 Xbox MACs")
+	if len(macs) > proto.MaxXboxes {
+		return fmt.Errorf("at most %d Xbox MACs", proto.MaxXboxes)
 	}
 	c.XboxMACs = macs
 	if len(c.ExtraPorts) > 8 {

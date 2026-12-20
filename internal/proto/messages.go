@@ -199,6 +199,10 @@ func CleanText(s string, max int) string {
 	return b.String()
 }
 
+// MaxXboxes is how many consoles one client (one house) can bring into a
+// session. The host enforces it: hosts on xChaos 0.1.1 or older accept 4.
+const MaxXboxes = 8
+
 // SanitizeReport bounds every field of an untrusted report.
 func SanitizeReport(r *Report) {
 	r.App = CleanText(r.App, 16)
@@ -211,8 +215,8 @@ func SanitizeReport(r *Report) {
 	r.Capture.State = CleanText(r.Capture.State, 12)
 	r.Capture.Err = CleanText(r.Capture.Err, 160)
 	r.Capture.Lib = CleanText(r.Capture.Lib, 60)
-	if len(r.Xboxes) > 4 {
-		r.Xboxes = r.Xboxes[:4]
+	if len(r.Xboxes) > MaxXboxes {
+		r.Xboxes = r.Xboxes[:MaxXboxes]
 	}
 	for i := range r.Xboxes {
 		x := &r.Xboxes[i]

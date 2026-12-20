@@ -33,14 +33,35 @@ func startServer(t *testing.T, secret []byte) *server.Server {
 
 func startPlayer(t *testing.T, srv *server.Server, secret []byte, name string, n byte, netem func(*net.UDPAddr) (time.Duration, bool)) *player {
 	t.Helper()
-	x := sim.Xbox{
-		MAC:    frame.MAC{0x00, 0x50, 0xf2, 0, 0, n},
+	return startHouse(t, srv, secret, name, n, 1, netem)
+}
+
+// simXbox is console k of player n. Console 0 keeps the addresses the
+// single-console tests expect.
+func simXbox(n, k byte) sim.Xbox {
+	ip := 100 + n
+	if k > 0 {
+		ip = 150 + 10*n + k
+	}
+	return sim.Xbox{
+		MAC:    frame.MAC{0x00, 0x50, 0xf2, 0, k, n},
 		SLIP:   frame.SystemLinkIP,
-		LanIP:  [4]byte{192, 168, 1, 100 + n},
+		LanIP:  [4]byte{192, 168, 1, ip},
 		Router: frame.MAC{0x10, 0, 0, 0, 0, n},
 		GwIP:   [4]byte{192, 168, 1, 1},
 	}
-	lan := sim.New(x)
+}
+
+// startHouse starts a player whose home network has the given number of
+// Xboxes, all behind one xChaos client.
+func startHouse(t *testing.T, srv *server.Server, secret []byte, name string, n, consoles byte, netem func(*net.UDPAddr) (time.Duration, bool)) *player {
+	t.Helper()
+	var xs []sim.Xbox
+	for k := byte(0); k < consoles; k++ {
+		xs = append(xs, simXbox(n, k))
+	}
+	x := xs[0]
+	lan := sim.New(xs...)
 	e, err := New(Options{
 		Name:        name,
 		Invite:      proto.Invite{Host: "127.0.0.1", Port: srv.Addr().Port, Secret: secret},
@@ -195,4 +216,56 @@ func TestEndToEnd(t *testing.T) {
 		s := dan.e.Snapshot(false)
 		return s.State == StateRejected && s.Message == "The host has locked this session"
 	})
+}
+
+// One house with several Xboxes and one xChaos client: every console must
+// see every other console in the session, the house's consoles keep talking
+// to each other over their own LAN, and none of that local traffic leaks to
+// other players.
+func TestSeveralXboxesBehindOneClient(t *testing.T) {
+	secret, _ := proto.NewSecret()
+	srv := startServer(t, secret)
+	const n = 6 // more than the old limit of 4
+	a := startHouse(t, srv, secret, "Ana", 1, n, nil)
+	b := startPlayer(t, srv, secret, "Bob", 2, nil)
+	c := startPlayer(t, srv, secret, "Cara", 3, nil)
+
+	waitFor(t, "Ana's client detects all her Xboxes", 10*time.Second, func() bool {
+		return len(a.e.Snapshot(false).Xboxes) == n
+	})
+	waitFor(t, "the server binds all of Ana's Xboxes to her", 10*time.Second, func() bool {
+		for _, p := range b.e.Snapshot(false).Peers {
+			if p.Name == "Ana" {
+				return len(p.MACs) == n
+			}
+		}
+		return false
+	})
+	total := n + 2
+	waitFor(t, "every console sees every other console", 20*time.Second, func() bool {
+		for k := 0; k < n; k++ {
+			if a.lan.RemotesOf(k) != total-1 {
+				return false
+			}
+		}
+		return b.lan.Remotes() == total-1 && c.lan.Remotes() == total-1
+	})
+	// Bob's console reaches each of Ana's consoles individually (unicast).
+	for k := byte(0); k < n; k++ {
+		if !a.lan.Sees(int(k), b.x.MAC) || !b.lan.Sees(0, simXbox(1, k).MAC) {
+			t.Fatalf("Bob and Ana's Xbox %d don't see each other", k)
+		}
+	}
+	before := a.lan.RxUnicast.Load()
+	time.Sleep(1500 * time.Millisecond)
+	if got := a.lan.RxUnicast.Load() - before; got < uint64(n)*2*5 {
+		t.Fatalf("too little game traffic reached Ana's consoles from Bob and Cara: %d frames", got)
+	}
+	// Traffic between Ana's own consoles (and their Xbox Live, ARP, SSDP)
+	// stayed in her house, and nothing else was injected anywhere.
+	for _, p := range []*player{a, b, c} {
+		if p.lan.RxOther.Load() != 0 {
+			t.Fatalf("%s: %d frames reached the LAN that no console there should get", p.e.Snapshot(false).Name, p.lan.RxOther.Load())
+		}
+	}
 }

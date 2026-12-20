@@ -20,33 +20,46 @@ type Xbox struct {
 	GwIP   [4]byte
 }
 
-// LAN is a simulated network segment. It implements capture.Device: frames
-// the "Xbox" sends are returned by ReadFrame; frames injected with
-// WriteFrame are delivered to the "Xbox", which answers like a game would.
+// LAN is a simulated network segment, like a home switch. It implements
+// capture.Device: frames the consoles send are returned by ReadFrame (the
+// PC sees them, as a capture would); frames injected with WriteFrame are
+// delivered to the consoles, which answer like a game would. Consoles on the
+// same LAN also reach each other directly, without the PC.
 type LAN struct {
-	x       Xbox
-	out     chan []byte
-	stop    chan struct{}
-	once    sync.Once
-	closed  atomic.Bool
-	mu      sync.Mutex
-	remotes map[frame.MAC]time.Time
+	consoles []*console
+	out      chan []byte
+	stop     chan struct{}
+	once     sync.Once
+	closed   atomic.Bool
+	mu       sync.Mutex
 
+	// Frames injected by xChaos (WriteFrame), by kind.
 	RxBroadcast atomic.Uint64
 	RxUnicast   atomic.Uint64
 	RxOther     atomic.Uint64
 }
 
+type console struct {
+	x       Xbox
+	remotes map[frame.MAC]time.Time // consoles this one has heard from
+}
+
 var _ capture.Device = (*LAN)(nil)
 
-// New starts a simulated LAN.
-func New(x Xbox) *LAN {
-	l := &LAN{x: x, out: make(chan []byte, 1024), stop: make(chan struct{}), remotes: map[frame.MAC]time.Time{}}
+// New starts a simulated LAN with one or more consoles on it.
+func New(xs ...Xbox) *LAN {
+	l := &LAN{out: make(chan []byte, 1024), stop: make(chan struct{})}
+	for _, x := range xs {
+		l.consoles = append(l.consoles, &console{x: x, remotes: map[frame.MAC]time.Time{}})
+	}
 	go l.run()
 	return l
 }
 
-func (l *LAN) emit(b []byte) {
+// send puts a frame from a console on the wire: the other consoles get it
+// and the PC's capture sees it.
+func (l *LAN) send(b []byte) {
+	l.deliver(b, false)
 	select {
 	case l.out <- b:
 	default:
@@ -66,32 +79,84 @@ func (l *LAN) run() {
 		case <-t.C:
 		}
 		n++
-		x := l.x
-		if n%10 == 1 { // System Link discovery broadcast, 1/s
-			l.emit(frame.BuildUDP(frame.Broadcast, x.MAC, x.SLIP, bcastIP, 3074, 3074, []byte("SYSLINK-DISCOVER")))
-		}
-		// In-game traffic to every console we've heard from: 10 pps each.
+		var frames [][]byte
 		l.mu.Lock()
-		for m, seen := range l.remotes {
-			if time.Since(seen) > 5*time.Second {
-				delete(l.remotes, m)
-				continue
+		for i, c := range l.consoles {
+			x := c.x
+			if (n+i)%10 == 1 { // System Link discovery broadcast, 1/s
+				frames = append(frames, frame.BuildUDP(frame.Broadcast, x.MAC, x.SLIP, bcastIP, 3074, 3074, []byte("SYSLINK-DISCOVER")))
 			}
-			l.emit(frame.BuildUDP(m, x.MAC, x.SLIP, x.SLIP, 3074, 3074, make([]byte, 180)))
+			// In-game traffic to every console we've heard from: 10 pps each.
+			for m, seen := range c.remotes {
+				if time.Since(seen) > 5*time.Second {
+					delete(c.remotes, m)
+					continue
+				}
+				frames = append(frames, frame.BuildUDP(m, x.MAC, x.SLIP, x.SLIP, 3074, 3074, make([]byte, 180)))
+			}
+			if n%50 == 3 { // console ARPs its router (reveals its LAN IP; stays home)
+				frames = append(frames, frame.BuildARP(frame.Broadcast, x.MAC, 1, x.LanIP, x.GwIP))
+			}
+			if n%50 == 7 { // router ARP broadcast (not an Xbox: ignored, learned as local)
+				frames = append(frames, frame.BuildARP(frame.Broadcast, x.Router, 1, x.GwIP, x.LanIP))
+			}
+			if n%70 == 11 { // Xbox Live traffic to the router: must never leave the house
+				frames = append(frames, frame.BuildUDP(x.Router, x.MAC, x.LanIP, [4]byte{52, 1, 2, 3}, 3074, 3074, make([]byte, 120)))
+			}
+			if n%90 == 13 { // SSDP multicast from the console: stays home
+				frames = append(frames, frame.BuildUDP(frame.MAC{0x01, 0x00, 0x5e, 0x7f, 0xff, 0xfa}, x.MAC, x.LanIP, [4]byte{239, 255, 255, 250}, 1900, 1900, make([]byte, 90)))
+			}
 		}
 		l.mu.Unlock()
-		if n%50 == 3 { // console ARPs its router (reveals its LAN IP; stays home)
-			l.emit(frame.BuildARP(frame.Broadcast, x.MAC, 1, x.LanIP, x.GwIP))
+		for _, b := range frames {
+			l.send(b)
 		}
-		if n%50 == 7 { // router ARP broadcast (not an Xbox: ignored, learned as local)
-			l.emit(frame.BuildARP(frame.Broadcast, x.Router, 1, x.GwIP, x.LanIP))
+	}
+}
+
+// deliver hands a frame to the consoles it is addressed to. fromPC marks
+// frames injected by xChaos, which are counted.
+func (l *LAN) deliver(b []byte, fromPC bool) {
+	f, ok := frame.Parse(b)
+	if !ok {
+		if fromPC {
+			l.RxOther.Add(1)
 		}
-		if n%70 == 11 { // Xbox Live traffic to the router: must never leave the house
-			l.emit(frame.BuildUDP(x.Router, x.MAC, x.LanIP, [4]byte{52, 1, 2, 3}, 3074, 3074, make([]byte, 120)))
+		return
+	}
+	isSL := f.IsIPv4 && f.HasPorts && f.DstPort == 3074
+	var replies [][]byte
+	hit := false
+	l.mu.Lock()
+	for _, c := range l.consoles {
+		if c.x.MAC == f.Src {
+			continue
 		}
-		if n%90 == 13 { // SSDP multicast from the console: stays home
-			l.emit(frame.BuildUDP(frame.MAC{0x01, 0x00, 0x5e, 0x7f, 0xff, 0xfa}, x.MAC, x.LanIP, [4]byte{239, 255, 255, 250}, 1900, 1900, make([]byte, 90)))
+		switch {
+		case f.Dst.IsBroadcast() && isSL:
+			hit = true
+			if _, known := c.remotes[f.Src]; !known { // answer a new console's discovery
+				replies = append(replies, frame.BuildUDP(f.Src, c.x.MAC, c.x.SLIP, c.x.SLIP, 3074, 3074, []byte("SYSLINK-HELLO")))
+			}
+			c.remotes[f.Src] = time.Now()
+		case f.Dst == c.x.MAC && isSL:
+			hit = true
+			c.remotes[f.Src] = time.Now()
 		}
+	}
+	l.mu.Unlock()
+	if fromPC {
+		switch {
+		case hit && f.Dst.IsBroadcast():
+			l.RxBroadcast.Add(1)
+		case hit:
+			l.RxUnicast.Add(1)
+		default:
+			l.RxOther.Add(1)
+		}
+	}
+	for _, r := range replies {
+		l.send(r)
 	}
 }
 
@@ -115,38 +180,27 @@ func (l *LAN) WriteFrame(b []byte) error {
 	if l.closed.Load() {
 		return capture.ErrClosed
 	}
-	f, ok := frame.Parse(b)
-	if !ok {
-		l.RxOther.Add(1)
-		return nil
-	}
-	isSL := f.IsIPv4 && f.HasPorts && f.DstPort == 3074
-	switch {
-	case f.Dst.IsBroadcast() && isSL:
-		l.RxBroadcast.Add(1)
-		l.mu.Lock()
-		_, known := l.remotes[f.Src]
-		l.remotes[f.Src] = time.Now()
-		l.mu.Unlock()
-		if !known { // answer a new console's discovery
-			l.emit(frame.BuildUDP(f.Src, l.x.MAC, l.x.SLIP, l.x.SLIP, 3074, 3074, []byte("SYSLINK-HELLO")))
-		}
-	case f.Dst == l.x.MAC && isSL:
-		l.RxUnicast.Add(1)
-		l.mu.Lock()
-		l.remotes[f.Src] = time.Now()
-		l.mu.Unlock()
-	default:
-		l.RxOther.Add(1)
-	}
+	l.deliver(b, true)
 	return nil
 }
 
-// Remotes returns consoles this Xbox currently sees.
-func (l *LAN) Remotes() int {
+// Remotes returns how many consoles the first console currently sees.
+func (l *LAN) Remotes() int { return l.RemotesOf(0) }
+
+// RemotesOf returns how many consoles console i currently sees, on this LAN
+// or through xChaos.
+func (l *LAN) RemotesOf(i int) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.remotes)
+	return len(l.consoles[i].remotes)
+}
+
+// Sees reports whether console i currently hears from the console with MAC m.
+func (l *LAN) Sees(i int, m frame.MAC) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.consoles[i].remotes[m]
+	return ok
 }
 
 // Close implements capture.Device.

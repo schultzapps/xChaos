@@ -82,6 +82,8 @@ func (s *macSet) add(m frame.MAC) {
 
 func (s *macSet) has(m frame.MAC) bool { _, ok := s.m[m]; return ok }
 
+func (s *macSet) remove(m frame.MAC) { delete(s.m, m) }
+
 // hashSet remembers frame hashes for a short time.
 type hashSet struct{ m map[uint64]time.Time }
 

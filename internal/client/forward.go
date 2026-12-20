@@ -83,8 +83,13 @@ func (e *Engine) onLocalFrame(b []byte) {
 	}
 	x := e.xboxes[f.Src]
 	if x == nil {
-		if e.opts.AutoDetect && !e.ignored[f.Src] && len(e.xboxes) < 4 &&
-			frame.LooksLikeSystemLink(&f) && !e.localDev.has(f.Src) && f.Src != e.pcMAC {
+		// A device first seen sending something else (an Xbox ARPs and talks
+		// to Xbox Live before anyone opens System Link) is promoted as soon as
+		// it sends a System Link broadcast. Only devices on this LAN can do
+		// that: frames from other players never reach this point.
+		if e.opts.AutoDetect && !e.ignored[f.Src] && len(e.xboxes) < proto.MaxXboxes &&
+			frame.LooksLikeSystemLink(&f) && f.Src != e.pcMAC {
+			e.localDev.remove(f.Src)
 			x = newXbox(f.Src, true)
 			e.xboxes[f.Src] = x
 			v := frame.Vendor(f.Src)

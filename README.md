@@ -46,6 +46,10 @@ Closing the browser doesn't stop xChaos: it keeps running, with an **xChaos icon
 
 Your settings, including your gamertag and codes, are saved on your computer and load automatically every launch. **Settings → Reset to defaults** puts them back.
 
+### Several Xboxes in one house
+
+One xChaos client handles up to 8 Xboxes, so a whole house can play on one PC or Mac. Plug every console into the same router or switch as the computer running xChaos. Each one is detected when it opens System Link, and they all appear in your row of the player list. Your own consoles talk to each other directly over your home network, as usual, and only traffic to other players goes through xChaos. Each Xbox needs its own IP address, which your router normally hands out automatically. More than 4 Xboxes per house needs the host to run xChaos 0.1.2 or later.
+
 ### Who should host?
 
 Two different "hosts" are involved, and only one affects gameplay:
