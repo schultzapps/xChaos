@@ -185,6 +185,51 @@ func (a *App) Stop() {
 	a.Logf("info", "Client stopped")
 }
 
+// Brief is a one-line status for the menu bar / system tray.
+type Brief struct {
+	Running   bool
+	Connected bool
+	Busy      bool
+	Text      string // e.g. "Connected · 3 players" or "Stopped"
+}
+
+// Brief summarises the client's state without building the full View.
+func (a *App) Brief() Brief {
+	a.mu.Lock()
+	sess, busy, lastErr, mode := a.sess, a.busy, a.lastErr, a.cfg.Mode
+	a.mu.Unlock()
+	switch {
+	case busy:
+		return Brief{Busy: true, Text: "Starting…"}
+	case sess == nil && lastErr != "":
+		return Brief{Text: "Stopped (could not start)"}
+	case sess == nil:
+		return Brief{Text: "Stopped"}
+	}
+	s := sess.Engine.Snapshot(false)
+	b := Brief{Running: true}
+	switch s.State {
+	case client.StateConnected:
+		b.Connected = true
+		n := len(s.Peers) + 1
+		word := "players"
+		if n == 1 {
+			word = "player"
+		}
+		b.Text = fmt.Sprintf("Connected · %d %s", n, word)
+		if mode == "host" {
+			b.Text = fmt.Sprintf("Hosting · %d %s", n, word)
+		}
+	case client.StateReconnecting:
+		b.Text = "Reconnecting…"
+	case client.StateRejected, client.StateKicked:
+		b.Text = "Not connected (see console)"
+	default:
+		b.Text = "Connecting…"
+	}
+	return b
+}
+
 // Restart stops and starts with the current settings.
 func (a *App) Restart() error {
 	a.Stop()

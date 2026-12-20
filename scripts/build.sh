@@ -8,8 +8,11 @@
 #   GO_LEGACY  a Go 1.20.x toolchain for the Windows 7/8 builds
 #              (e.g. ~/go/bin/go1.20.14). Skipped when unset.
 #
-# The Mac app bundle is only made when building on a Mac (it needs codesign
-# and ditto).
+# The Mac app bundle is only made when building on a Mac (it needs codesign,
+# ditto and a C compiler for the menu-bar icon).
+#
+# Icons: scripts/icons/ and rsrc_windows_*.syso are made by
+#   go run ./scripts/mkicons
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -43,8 +46,11 @@ GOOS=linux GOARCH=arm64 "$GO" build "${FLAGS[@]}" -o "$OUT/xchaos-server-linux-a
 # --- macOS (Apple Silicon) app bundle ---
 if [ "$(uname)" = "Darwin" ]; then
   APP="$OUT/xChaos.app"
-  mkdir -p "$APP/Contents/MacOS"
-  GOOS=darwin GOARCH=arm64 "$GO" build "${FLAGS[@]}" -o "$APP/Contents/MacOS/xchaos" .
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+  # cgo is needed for the menu-bar icon (it talks to AppKit).
+  CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=12.0 GOOS=darwin GOARCH=arm64 \
+    "$GO" build "${FLAGS[@]}" -o "$APP/Contents/MacOS/xchaos" .
+  cp scripts/icons/app.icns "$APP/Contents/Resources/AppIcon.icns"
   cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -54,12 +60,14 @@ if [ "$(uname)" = "Darwin" ]; then
   <key>CFBundleDisplayName</key><string>xChaos</string>
   <key>CFBundleIdentifier</key><string>app.xchaos.client</string>
   <key>CFBundleExecutable</key><string>xchaos</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSArchitecturePriority</key><array><string>arm64</string></array>
-  <!-- No Dock icon: xChaos runs in the background and its window is the browser console. -->
+  <key>NSHighResolutionCapable</key><true/>
+  <!-- No Dock icon: xChaos lives in the menu bar and its window is the browser console. -->
   <key>LSUIElement</key><true/>
   <key>NSLocalNetworkUsageDescription</key>
   <string>xChaos connects your Xbox to your friends' consoles, and talks to your router to open the hosting port.</string>

@@ -171,7 +171,16 @@ function render() {
   const scroll = window.scrollY;
   const view = { overview: viewOverview, connections: viewConnections, network: viewNetwork, host: viewHost, log: viewLog, packets: viewPackets }[tab];
   if (tab === 'log' && document.activeElement && document.activeElement.id === 'log-filter') return;
+  // Hold still while the user is selecting or has highlighted text to copy.
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && main.contains(sel.anchorNode)) return;
+  // The view is rebuilt on every update, so remember which drawers
+  // (<details>) are open and open them again afterwards.
+  const open = new Set([...main.querySelectorAll('details[open] > summary')].map(x => tab + '|' + x.textContent));
   main.replaceChildren(view());
+  for (const x of main.querySelectorAll('details > summary')) {
+    if (open.has(tab + '|' + x.textContent)) x.parentElement.open = true;
+  }
   window.scrollTo(0, scroll);
 }
 
@@ -577,7 +586,7 @@ async function renderSettings() {
       el('button', { type: 'button', class: 'btn danger', text: 'Quit xChaos', onclick: async () => {
         if (!confirm('Quit xChaos? Your client will disconnect.')) return;
         await act('/api/quit');
-        document.body.replaceChildren(el('main', { class: 'locked-box', style: 'margin:15vh auto' }, el('h1', { text: 'xChaos has quit' }), el('p', { text: 'You can close this tab.' })));
+        document.body.replaceChildren(el('main', { class: 'locked-box', style: 'margin:15vh auto' }, el('h1', { text: 'xChaos has quit' }), el('p', { text: 'You can close this tab. Open the xChaos app to start it again.' })));
       } })));
   const syncMode = () => {
     const host = form.querySelector('input[name=mode]:checked').value === 'host';

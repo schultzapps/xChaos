@@ -27,6 +27,7 @@ import (
 	"xchaos/internal/demo"
 	"xchaos/internal/proto"
 	"xchaos/internal/server"
+	"xchaos/internal/tray"
 	"xchaos/internal/web"
 )
 
@@ -62,7 +63,7 @@ const usage = `xChaos ` + proto.AppVersion + ` — Xbox System Link over the int
   xchaos server [flags]  run a standalone session server (e.g. on a VPS)
   xchaos version
 
-App flags:   --no-browser   --ui-port N
+App flags:   --no-browser   --no-tray   --ui-port N
 Server flags: run "xchaos server -h"`
 
 type sessionFile struct {
@@ -74,6 +75,7 @@ type sessionFile struct {
 func runApp(args []string, demoMode bool) {
 	fs := flag.NewFlagSet("xchaos", flag.ExitOnError)
 	noBrowser := fs.Bool("no-browser", false, "don't open the browser")
+	noTray := fs.Bool("no-tray", false, "no menu-bar / system-tray icon")
 	uiPort := fs.Int("ui-port", 0, "console port (default from settings, 47800)")
 	cfgFlag := fs.String("config", "", "settings file to use (default: your user settings folder)")
 	fs.Parse(args)
@@ -138,10 +140,21 @@ func runApp(args []string, demoMode bool) {
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	select {
-	case <-sig:
-	case <-a.Quit():
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-sig:
+		case <-a.Quit():
+		}
+		close(done)
+		a.RequestQuit() // also closes the tray
+	}()
+	// The menu-bar / tray icon keeps xChaos reachable after the browser
+	// closes. It runs on the main goroutine (macOS requires that) until quit.
+	if !*noTray {
+		tray.Run(tray.Options{App: a, Open: func() { openBrowser(url) }})
 	}
+	<-done
 	a.Stop()
 	ws.Close()
 }

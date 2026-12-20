@@ -33,7 +33,9 @@ Download the right file from the [Releases](../../releases) page:
 
 ## Use
 
-Open xChaos. Its console opens in your web browser. (It runs in the background; open the app again any time to bring the console back.)
+Open xChaos. Its console opens in your web browser.
+
+Closing the browser doesn't stop xChaos: it keeps running, with an **xChaos icon (an X with a ring)** in the Mac menu bar at the top right of the screen, or in the Windows notification area next to the clock. Its menu has **Open xChaos Console**, **Start**, **Restart**, **Stop** and **Quit xChaos**, and shows whether you're connected. On Windows, a left click on the icon opens the console. Windows 11 may tuck new icons under the **^** arrow; drag it onto the taskbar to keep it in view. Opening the app again also brings the console back.
 
 1. **Settings:** enter your **gamertag**. Everyone in the session sees it.
 2. **Wire up:** plug your PC and your Xbox into the same router or switch with Ethernet. Wi-Fi on the PC side almost never works for System Link.
