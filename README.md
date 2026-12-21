@@ -78,6 +78,7 @@ Start with the **Overview** tab. Problems appear at the top with a suggested fix
 | Friend stuck on "Connecting…" | The hosting port isn't open. Host tab → **Step-by-step setup guide**. |
 | "CGNAT" warning on the Host tab | The host's internet provider shares addresses, so nobody can connect in. Let someone else host. |
 | High ping / loss between two players | Shown in the ping grid. Wi-Fi, a busy connection, or a relayed path. |
+| Windows Security says xChaos is a trojan (e.g. *Bearfoos.A!ml*) | A false alarm. A name ending in **!ml** means Defender's machine-learning model guessed; it's common for small programs that aren't code-signed. Only download xChaos from this repository's Releases page, and check that the file's SHA-256 matches the one shown there. Then update to the newest xChaos, or in **Windows Security → Virus & threat protection → Protection history**, choose the xChaos entry → **Actions → Allow**. |
 
 **Log → Download diagnostics** saves a file (your join code removed) that you can send to whoever is helping you.
 

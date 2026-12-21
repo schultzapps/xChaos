@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // TestMain lets the test program act as an installed xChaos that
@@ -40,7 +42,7 @@ func TestShortcut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !samePath(got, target) {
+	if !samePath(longPath(got), longPath(target)) {
 		t.Fatalf("shortcut starts %q, want %q", got, target)
 	}
 }
@@ -90,6 +92,20 @@ func TestWithin(t *testing.T) {
 			t.Errorf("within(%s, %s) = %v", c.path, c.dir, got)
 		}
 	}
+}
+
+// longPath expands short 8.3 names (C:\Users\RUNNER~1) to full ones.
+func longPath(p string) string {
+	in, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return p
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetLongPathName(in, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || int(n) > len(buf) {
+		return p
+	}
+	return windows.UTF16ToString(buf[:n])
 }
 
 func copyTo(t *testing.T, src, dst string) {
