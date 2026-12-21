@@ -1,12 +1,20 @@
 name: Release
 
-# Push a tag like v0.1.0 (matching AppVersion in internal/proto/messages.go)
-# to build everything and create a DRAFT release. Review it on GitHub, then
-# press Publish. Or publish a release on GitHub with a new tag: the files are
-# then built and added to that release a few minutes later.
+# Publish a release on GitHub with a new tag like v0.1.5 (matching
+# AppVersion in internal/proto/messages.go): the files are built and added
+# to it a few minutes later. Pushing a tag instead makes a DRAFT release.
+#
+# To add missing files to an existing release, run this workflow by hand
+# (Actions > Release > Run workflow) with that release's tag. Files already
+# on the release are left as they are.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and add missing files to (e.g. v0.1.5)
+        required: true
 
 permissions:
   contents: write
@@ -14,9 +22,12 @@ permissions:
 jobs:
   release:
     runs-on: macos-latest # Apple Silicon; needed for the Mac app bundle (codesign)
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -25,25 +36,36 @@ jobs:
       - name: Tag must match the app version
         run: |
           v=$(grep -o 'AppVersion = "[^"]*"' internal/proto/messages.go | cut -d'"' -f2)
-          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match AppVersion $v"; exit 1
+          if [ "v$v" != "$TAG" ]; then
+            echo "Tag $TAG does not match AppVersion $v"; exit 1
           fi
       - name: Test
         run: go test ./...
+      - name: Install Go 1.20.14 for the Windows 7/8 build
+        run: |
+          go install golang.org/dl/go1.20.14@latest
+          "$(go env GOPATH)/bin/go1.20.14" download
       - name: Build
-        run: scripts/build.sh
-      # Only what players download: Windows (x64) and Mac (Apple Silicon).
-      # GitHub shows each file's SHA-256 on the release page. Other builds
-      # (Windows ARM, Linux server) can be made with scripts/build.sh.
+        run: GO_LEGACY="$(go env GOPATH)/bin/go1.20.14" scripts/build.sh
+      # Only what players download: Windows 10/11 (x64), Windows 7/8 (x64)
+      # and Mac (Apple Silicon). GitHub shows each file's SHA-256 on the
+      # release page. Other builds can be made with scripts/build.sh.
       - name: Create draft release (or add the files to one made on GitHub)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="dist/xChaos-windows-x64.exe dist/xChaos-mac-arm64.zip"
+          files="dist/xChaos-windows-x64.exe dist/xChaos-windows7-x64.exe dist/xChaos-mac-arm64.zip"
           ls -l $files
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" $files --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for f in $files; do
+              if printf '%s\n' "$have" | grep -qx "$(basename "$f")"; then
+                echo "$(basename "$f") is already on $TAG: left as it is"
+              else
+                gh release upload "$TAG" "$f"
+              fi
+            done
           else
-            gh release create "$GITHUB_REF_NAME" $files \
-              --draft --generate-notes --title "xChaos $GITHUB_REF_NAME"
+            gh release create "$TAG" $files \
+              --draft --generate-notes --title "xChaos $TAG"
           fi

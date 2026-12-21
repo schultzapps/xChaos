@@ -2,7 +2,7 @@
 
 Play Xbox **System Link** games with friends over the internet, as if every console were plugged into the same switch. Built for a small group (4–8 players) playing games like *Splinter Cell: Chaos Theory* on original Xbox and Xbox Series X|S (backward compatibility).
 
-- **Mac (Apple Silicon) and Windows** players play together (Windows 10 or 11, 64-bit).
+- **Mac (Apple Silicon) and Windows** players play together (64-bit Windows 7 or newer).
 - **No server to rent.** One player hosts from their PC; everyone else types in a short join code.
 - **Full troubleshooting console.** Every player's ping to every other player, Xbox IP conflicts, Wi-Fi warnings, packet loss, a live packet trace, and plain-English fixes.
 - **Locked down.** Only System Link traffic to and from Xboxes crosses the tunnel, and everything is encrypted. See [SECURITY.md](SECURITY.md).
@@ -25,6 +25,7 @@ Download the right file from the [Releases](../../releases) page:
 |---|---|
 | Mac with Apple Silicon (M1 or newer), macOS 12+ | `xChaos-mac-arm64.zip` |
 | Windows 10 or 11 (64-bit) | `xChaos-windows-x64.exe` |
+| Windows 7, 8 or 8.1 (64-bit) | `xChaos-windows7-x64.exe` |
 
 **Windows:** open the downloaded .exe. The first time, Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** (xChaos isn't code-signed). xChaos then installs itself for your Windows user, with no administrator rights needed: it adds **xChaos** to the Start menu and starts from there, so you can delete the downloaded file. To update, just open a newer download: it replaces the installed copy and keeps your settings. (To run it without installing, start it with `--portable`.)
 
@@ -105,7 +106,7 @@ scripts/build.sh                                     # everything into dist/
 GO_LEGACY=~/go/bin/go1.20.14 scripts/build.sh        # plus unofficial Windows 7/8 builds
 ```
 
-`scripts/build.sh` also makes Linux server and Windows ARM builds; Windows 7/8 builds need **Go 1.20.x**, the last Go version that supports them, so the code avoids newer language features (CI checks this). Releases ship only `xChaos-windows-x64.exe` and `xChaos-mac-arm64.zip`. To release, create a GitHub release with a tag like `v0.1.3` matching `AppVersion` in `internal/proto/messages.go`; GitHub Actions builds both files and attaches them.
+`scripts/build.sh` also makes Linux server and Windows ARM builds; Windows 7/8 builds need **Go 1.20.x**, the last Go version that supports them, so the code avoids newer language features (CI checks this). Releases ship `xChaos-windows-x64.exe`, `xChaos-windows7-x64.exe` and `xChaos-mac-arm64.zip`. To release, create a GitHub release with a tag like `v0.1.3` matching `AppVersion` in `internal/proto/messages.go`; GitHub Actions builds both files and attaches them.
 
 | Folder | What's there |
 |---|---|
