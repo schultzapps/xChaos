@@ -226,7 +226,7 @@ func (a *App) npcapView(v *View) {
 
 // hostAlerts covers "can my friends reach me?" for the hosting player.
 func hostAlerts(s *client.Snapshot, cfg Config, r Reach, inf *server.Info, code, codeWhy string) []Alert {
-	var al []Alert
+	al := []Alert{} // never nil: the console reads it as a list, and nil encodes as null
 	add := func(sev, codeID, title, detail, fix string) {
 		al = append(al, Alert{Sev: sev, Code: codeID, Title: title, Detail: detail, Fix: fix})
 	}
@@ -285,7 +285,7 @@ func mergeEvents(a, b []client.Event) []client.Event {
 }
 
 func (a *App) stoppedAlerts(cfg Config) []Alert {
-	var al []Alert
+	al := []Alert{} // never nil: the console reads it as a list, and nil encodes as null
 	if cfg.Gamertag == "" {
 		al = append(al, Alert{Sev: "warn", Code: "no-gamertag", Title: "Set your gamertag",
 			Detail: "Other players see this name in their player list.", Fix: "Open Settings and enter a gamertag."})
@@ -484,7 +484,7 @@ func contains(l []string, s string) bool {
 }
 
 func buildAlerts(s *client.Snapshot, rows []PlayerRow, hosting bool, cfg Config) []Alert {
-	var al []Alert
+	al := []Alert{} // never nil: the console reads it as a list, and nil encodes as null
 	add := func(sev, code, title, detail, fix string) {
 		al = append(al, Alert{Sev: sev, Code: code, Title: title, Detail: detail, Fix: fix})
 	}

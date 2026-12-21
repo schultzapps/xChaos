@@ -145,9 +145,11 @@ function connect() {
       if (!r.ok) throw new Error(r.status);
       const st = await r.json();
       if (seq !== pollSeq) return;
+      st.alerts = st.alerts || []; // an older app sends null when there are no problems
       $('#disconnected').hidden = true;
       S = st;
-      render();
+      // A bug while drawing is not a lost connection: log it and keep polling.
+      try { render(); } catch (e) { console.error('xChaos console render failed:', e); }
       next(1000);
     } catch (_) {
       if (seq !== pollSeq) return;
@@ -283,11 +285,6 @@ function npcapInstall() {
 }
 
 function alertList() {
-  if (!S.alerts.length) {
-    return el('div', { class: 'all-good' }, S.running && S.status.state === 'connected'
-      ? 'All good: no connection problems detected.'
-      : 'No problems detected.');
-  }
   return el('div', { class: 'alerts' }, S.alerts.map(a =>
     el('div', { class: 'alert ' + a.sev },
       el('div', { class: 't', text: a.title }),
@@ -381,7 +378,7 @@ function hostPick() {
 function viewOverview() {
   const c = S.counters || {};
   return el('div', null,
-    el('h2', { text: 'Problems' }), alertList(),
+    S.alerts.length ? [el('h2', { text: 'Problems' }), alertList()] : null, // no section when there are none
     el('h2', { text: 'Players' }), playersTable(),
     el('p', { class: 'hint', text: 'Every console in the session needs its own IP address. PC IPs don\'t matter: only the Xboxes share the virtual LAN. Original Xbox games always use 0.0.0.1 as their System Link IP, which is normal.' }),
     el('h2', { text: 'Ping between every pair of players' }), matrixTable(), hostPick(),
