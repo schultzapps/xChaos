@@ -94,7 +94,7 @@ async function load() {
   ];
   g.append(el('section', { class: 'card details' },
     el('h2', { text: 'Your details (keep this open next to your router\'s page)' }),
-    el('div', { class: 'tablewrap' }, el('table', null,
+    el('div', { class: 'tablewrap' }, el('table', { class: 'kvtable' },
       el('thead', null, el('tr', null, el('th', { text: 'When the router asks for…' }), el('th', { text: 'Enter' }), el('th'))),
       el('tbody', null, rows.map(([k, v, hint]) => el('tr', null,
         el('td', null, k, hint ? el('div', { class: 'hint', text: hint }) : null),

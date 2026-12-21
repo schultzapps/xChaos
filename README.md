@@ -118,3 +118,7 @@ GO_LEGACY=~/go/bin/go1.20.14 scripts/build.sh        # plus unofficial Windows 7
 | `internal/app` | Settings, start/stop, diagnostics and alerts |
 | `internal/web` | The browser console (local only) |
 | `internal/demo`, `internal/sim` | Simulated players and Xboxes for the demo and tests |
+
+## Credits
+
+Console icons: [Solar](https://solar-icons.dev) by 480 Design.

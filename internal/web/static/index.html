@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!-- Icons: Solar by 480 Design (solar-icons.dev) -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>xChaos</title>
@@ -8,7 +9,7 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="statusbar">
+<header class="statusbar" id="main-header">
   <div class="brand"><img src="/icon.svg" alt="" class="logo"><span>xChaos</span></div>
   <div class="status" id="status">
     <span class="dot" id="status-dot"></span>
@@ -19,9 +20,10 @@
   </div>
   <dl class="facts" id="facts"></dl>
   <div class="controls">
-    <button id="btn-start" class="btn primary">Start</button>
-    <button id="btn-restart" class="btn">Restart</button>
-    <button id="btn-stop" class="btn danger">Stop</button>
+    <button id="btn-start" class="btn primary" title="Start"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.4086 9.35258C22.5305 10.5065 22.5305 13.4935 20.4086 14.6474L7.59662 21.6145C5.53435 22.736 3 21.2763 3 18.9671L3 5.0329C3 2.72368 5.53435 1.26402 7.59661 2.38548L20.4086 9.35258Z" fill="currentColor"/></svg><span class="lbl">Start</span></button>
+    <button id="btn-restart" class="btn" title="Restart"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.2577 3.50828C18.538 3.62437 18.7207 3.89785 18.7207 4.20119V8.44383C18.7207 8.85805 18.3849 9.19383 17.9707 9.19383H13.728C13.4247 9.19383 13.1512 9.0111 13.0351 8.73085C12.9191 8.45059 12.9832 8.128 13.1977 7.9135L14.8007 6.3105C12.1674 5.20912 9.01606 5.7309 6.87348 7.87348C4.04217 10.7048 4.04217 15.2952 6.87348 18.1265C9.70478 20.9578 14.2952 20.9578 17.1265 18.1265C18.7727 16.4803 19.4622 14.2401 19.1935 12.0937C19.142 11.6827 19.4335 11.3078 19.8445 11.2563C20.2555 11.2049 20.6304 11.4963 20.6819 11.9073C21.0057 14.4934 20.1746 17.1997 18.1872 19.1872C14.7701 22.6043 9.2299 22.6043 5.81282 19.1872C2.39573 15.7701 2.39573 10.2299 5.81282 6.81282C8.55119 4.07444 12.6515 3.5312 15.9309 5.18028L17.4404 3.67086C17.6549 3.45637 17.9774 3.3922 18.2577 3.50828Z" fill="currentColor"/></svg><span class="lbl">Restart</span></button>
+    <button id="btn-stop" class="btn danger" title="Stop"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12Z" fill="currentColor"/></svg><span class="lbl">Stop</span></button>
+    <button id="btn-info" class="btn info-btn" title="Session details" aria-label="Session details" aria-expanded="false" aria-controls="facts"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12ZM12 17.75C12.4142 17.75 12.75 17.4142 12.75 17V11C12.75 10.5858 12.4142 10.25 12 10.25C11.5858 10.25 11.25 10.5858 11.25 11V17C11.25 17.4142 11.5858 17.75 12 17.75ZM12 7C12.5523 7 13 7.44772 13 8C13 8.55228 12.5523 9 12 9C11.4477 9 11 8.55228 11 8C11 7.44772 11.4477 7 12 7Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/></svg><span class="info-dot" hidden></span></button>
   </div>
 </header>
 <div id="installed-banner" class="demo-banner" hidden><b>xChaos is installed.</b> Next time, open it from the Start menu (right-click it there to pin it to your taskbar). You can delete the file you downloaded. <button type="button" class="btn small" id="installed-ok">Got it</button></div>

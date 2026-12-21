@@ -33,6 +33,19 @@ function svg(tag, attrs) {
   return n;
 }
 
+// Solar icons (bold) by 480 Design, solar-icons.dev.
+const ICONS = {
+  'check-circle': 'M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12ZM16.0303 8.96967C16.3232 9.26256 16.3232 9.73744 16.0303 10.0303L11.0303 15.0303C10.7374 15.3232 10.2626 15.3232 9.96967 15.0303L7.96967 13.0303C7.67678 12.7374 7.67678 12.2626 7.96967 11.9697C8.26256 11.6768 8.73744 11.6768 9.03033 11.9697L10.5 13.4393L12.7348 11.2045L14.9697 8.96967C15.2626 8.67678 15.7374 8.67678 16.0303 8.96967Z',
+  'close-circle': 'M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12ZM8.96963 8.96965C9.26252 8.67676 9.73739 8.67676 10.0303 8.96965L12 10.9393L13.9696 8.96967C14.2625 8.67678 14.7374 8.67678 15.0303 8.96967C15.3232 9.26256 15.3232 9.73744 15.0303 10.0303L13.0606 12L15.0303 13.9696C15.3232 14.2625 15.3232 14.7374 15.0303 15.0303C14.7374 15.3232 14.2625 15.3232 13.9696 15.0303L12 13.0607L10.0303 15.0303C9.73742 15.3232 9.26254 15.3232 8.96965 15.0303C8.67676 14.7374 8.67676 14.2625 8.96965 13.9697L10.9393 12L8.96963 10.0303C8.67673 9.73742 8.67673 9.26254 8.96963 8.96965Z',
+  'clock-circle': 'M12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2ZM12 7.25C11.5858 7.25 11.25 7.58579 11.25 8V12C11.25 12.1989 11.3291 12.3896 11.4697 12.5303L13.9697 15.0303C14.2626 15.3232 14.7374 15.3232 15.0303 15.0303C15.3232 14.7374 15.3232 14.2626 15.0303 13.9697L12.75 11.6895V8C12.75 7.58579 12.4142 7.25 12 7.25Z',
+  'minus-circle': 'M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12ZM15.75 12C15.75 12.4142 15.4142 12.75 15 12.75H9C8.58579 12.75 8.25 12.4142 8.25 12C8.25 11.5858 8.58579 11.25 9 11.25H15C15.4142 11.25 15.75 11.5858 15.75 12Z',
+};
+function icon(name) {
+  const n = svg('svg', { viewBox: '0 0 24 24', class: 'sicon', 'aria-hidden': 'true' });
+  n.append(svg('path', { d: ICONS[name], 'fill-rule': 'evenodd', 'clip-rule': 'evenodd', fill: 'currentColor' }));
+  return n;
+}
+
 let S = null;          // latest state from the app
 let tab = 'overview';
 let pollTimer = null;
@@ -157,6 +170,7 @@ function renderStatus() {
   $('#status-msg').textContent = st.state === 'connected'
     ? (st.is_host ? 'Hosting this session' : `Joined ${st.server}`)
     : st.message;
+  $('#status-msg').title = $('#status-msg').textContent; // full text where it's cut short
 
   const facts = $('#facts');
   facts.replaceChildren();
@@ -170,6 +184,12 @@ function renderStatus() {
     fact('Up', dur(st.uptime));
     if (st.locked) fact('Session', 'Locked', 'q-warn');
   }
+  // On narrow windows the facts sit behind the info button; a dot on it
+  // flags one that needs attention (e.g. no Xbox detected).
+  const flag = facts.querySelector('.q-bad') ? 'bad' : facts.querySelector('.q-warn') ? 'warn' : '';
+  const dotEl = $('.info-dot');
+  dotEl.hidden = !flag;
+  dotEl.className = 'info-dot' + (flag === 'bad' ? ' bad' : '');
   $('#btn-start').disabled = S.running || st.state === 'starting';
   $('#btn-restart').disabled = !S.running;
   $('#btn-stop').disabled = !S.running;
@@ -206,17 +226,44 @@ function render() {
   // The view is rebuilt on every update, so remember which drawers
   // (<details>) are open and open them again afterwards.
   const open = new Set([...main.querySelectorAll('details[open] > summary')].map(x => tab + '|' + x.textContent));
+  // Keep sideways-scrolled tables (and the log) where the user left them.
+  const scrolled = [...main.querySelectorAll('.tablewrap, .log')].map(x => [x.scrollLeft, x.scrollTop]);
   main.replaceChildren(view());
   for (const x of main.querySelectorAll('details > summary')) {
     if (open.has(tab + '|' + x.textContent)) x.parentElement.open = true;
   }
+  main.querySelectorAll('.tablewrap, .log').forEach((x, i) => {
+    if (scrolled[i]) [x.scrollLeft, x.scrollTop] = scrolled[i];
+  });
+  main.querySelectorAll('.tablewrap').forEach(x => edgeFade(x, 'more'));
   window.scrollTo(0, scroll);
 }
+
+// edgeFade marks a sideways-scrolling box whose content continues past
+// its left or right edge (classes <prefix>-l, <prefix>-r) for CSS to fade.
+function edgeFade(n, prefix) {
+  const set = () => {
+    n.classList.toggle(prefix + '-l', n.scrollLeft > 2);
+    n.classList.toggle(prefix + '-r', n.scrollLeft + n.clientWidth < n.scrollWidth - 2);
+  };
+  set();
+  if (!n.edgeFade) {
+    n.edgeFade = set;
+    n.addEventListener('scroll', set, { passive: true });
+  }
+}
+window.addEventListener('resize', () => {
+  edgeFade($('#tabs'), 'fade');
+  document.querySelectorAll('.tablewrap').forEach(x => edgeFade(x, 'more'));
+});
 
 function setTab(t) {
   const prev = tab;
   tab = t;
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  document.querySelectorAll('#tabs button').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === t);
+    if (b.dataset.tab === t) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   settingsLoaded = false;
   if ((prev === 'packets') !== (t === 'packets')) connect();
   if (t === 'packets' && S && !S.trace_on) act('/api/trace', { on: true });
@@ -262,7 +309,7 @@ function playersTable() {
   const rows = S.players || [];
   if (!S.running) return el('div', { class: 'empty', text: 'Start the client to see the players in your session.' });
   const head = ['Gamertag', 'Status', 'Xbox IP', 'System Link IP', 'Xbox MAC', 'Console', 'PC IP', 'Adapter', 'Ping', 'Loss', 'Path'];
-  return el('div', { class: 'tablewrap' }, el('table', null,
+  return el('div', { class: 'tablewrap stackwrap' }, labelled(head, el('table', { class: 'sticky1 stack' },
     el('thead', null, el('tr', null, head.map(h => el('th', { text: h })))),
     el('tbody', null, rows.map(r => el('tr', { class: r.me ? 'me' : '' },
       el('td', null, el('b', { text: r.name }), r.me ? el('span', { class: 'tag you', text: 'you' }) : null,
@@ -281,13 +328,22 @@ function playersTable() {
       el('td', { class: rttClass(r.rtt), text: r.me ? '—' : ms(r.rtt) }),
       el('td', { class: r.loss >= 3 ? 'q-bad' : '', text: r.me ? '—' : pct(r.loss) }),
       el('td', null, r.me ? el('span', { class: 'muted', text: '—' }) : el('span', { class: 'pill ' + r.path, text: PATH[r.path] || r.path })),
-    )))));
+    ))))));
+}
+
+// labelled gives each cell its column's name, shown beside it when a table
+// becomes cards on phones. The first column is the card's title.
+function labelled(head, table) {
+  for (const tr of table.querySelectorAll('tbody tr')) {
+    [...tr.children].forEach((td, i) => { if (i > 0 && head[i]) td.dataset.label = head[i]; });
+  }
+  return table;
 }
 
 function matrixTable() {
   const m = S.matrix;
   if (!S.running || !m || !m.ids || m.ids.length < 2) return el('div', { class: 'empty', text: 'The ping matrix appears when at least two players are connected.' });
-  const t = el('table', { class: 'matrix' },
+  const t = el('table', { class: 'matrix sticky1' },
     el('thead', null, el('tr', null, el('th', { class: 'rowh', text: 'From ↓  To →' }), m.names.map(n => el('th', { text: n })))),
     el('tbody', null, m.ids.map((from, i) => el('tr', null,
       el('th', { class: 'rowh', text: m.names[i] }),
@@ -439,7 +495,8 @@ function joinCodeCard() {
 
 function reachCard() {
   const r = S.reach || {}, port = r.ext_port || S.config.host.port;
-  const item = (cls, icon, title, sub) => el('li', { class: cls }, el('span', { class: 'ic', text: icon }),
+  const mark = { ok: 'check-circle', bad: 'close-circle', wait: 'clock-circle', off: 'minus-circle' };
+  const item = (cls, _, title, sub) => el('li', { class: cls }, el('span', { class: 'ic' }, icon(mark[cls])),
     el('div', null, el('div', { text: title }), sub ? el('div', { class: 'sub', text: sub }) : null));
   const items = [];
   if (!S.running) {
@@ -487,8 +544,9 @@ function viewHost() {
     return out;
   }
   const rows = (h && h.clients) || (S.players || []).map(p => ({ id: p.id, name: p.name, host: p.host }));
-  out.append(el('div', { class: 'tablewrap', style: 'margin-top:10px' }, el('table', null,
-    el('thead', null, el('tr', null, ['Gamertag', 'Address', 'Joined', 'Last packet', 'Relayed', 'Rejected packets', ''].map(t => el('th', { text: t })))),
+  const hostHead = ['Gamertag', 'Address', 'Joined', 'Last packet', 'Relayed', 'Rejected packets', ''];
+  out.append(el('div', { class: 'tablewrap stackwrap', style: 'margin-top:10px' }, labelled(hostHead, el('table', { class: 'sticky1 stack' },
+    el('thead', null, el('tr', null, hostHead.map(t => el('th', { text: t })))),
     el('tbody', null, rows.map(c => el('tr', null,
       el('td', null, el('b', { text: c.name }), c.host ? el('span', { class: 'tag host', text: 'you' }) : null),
       el('td', { class: 'mono', text: c.host ? 'this PC' : (c.addr || '—') }),
@@ -499,7 +557,7 @@ function viewHost() {
       el('td', null, c.host || c.id === S.status.my_id ? null : el('button', { class: 'btn small danger', text: 'Kick', onclick: async () => {
         if (!confirm(`Kick ${c.name}? They can rejoin with the join code unless you lock the session or make a new join code.`)) return;
         act('/api/host', { action: 'kick', id: c.id }, `${c.name} removed`);
-      } }))))))));
+      } })))))))));
   return out;
 }
 
@@ -526,7 +584,7 @@ function viewPackets() {
     el('div', { class: 'row' }, el('h2', { text: 'Packet trace' }), el('span', { class: 'spacer' }),
       el('span', { class: 'muted small', text: S.trace_on ? 'Recording while this tab is open' : 'Paused' })),
     el('p', { class: 'muted small', text: 'Every frame your Xbox sends and every frame other players send you, and what the security filter did with it.' }),
-    items.length ? el('div', { class: 'tablewrap' }, el('table', null,
+    items.length ? el('div', { class: 'tablewrap' }, el('table', { class: 'sticky1' },
       el('thead', null, el('tr', null, ['Time', 'Dir', 'Result', 'Player', 'From MAC', 'To MAC', 'Bytes', 'Packet'].map(t => el('th', { text: t })))),
       el('tbody', null, items.map(t => el('tr', null,
         el('td', { class: 'mono', text: fmtTime(t.t) }),
@@ -625,18 +683,18 @@ async function renderSettings() {
         field('Extra UDP/TCP ports', el('input', { type: 'text', id: 'f-ports', value: (c.extra_ports || []).join(', '), placeholder: 'none' }), 'only if a specific game needs more than 3074'),
         check('f-autostart', 'Start the client automatically when xChaos opens', c.auto_start),
         field('Admin key', el('input', { type: 'text', id: 'f-admin', value: c.admin_key || '', placeholder: 'only for a standalone xchaos server' }), 'lets you kick/lock on a server you run elsewhere'))),
-    el('div', { class: 'form-actions' },
-      el('button', { type: 'button', class: 'btn primary', text: 'Save', onclick: () => saveSettings(false) }),
-      el('button', { type: 'button', class: 'btn', text: 'Save & restart client', onclick: () => saveSettings(true) }),
-      el('span', { class: 'form-msg', id: 'form-msg' }),
-      el('span', { class: 'spacer' }),
+    el('fieldset', null, el('legend', { text: 'App' }), el('div', { class: 'row', style: 'margin-top:4px' },
       el('button', { type: 'button', class: 'btn', text: 'Reset to defaults…', disabled: S.app.demo, onclick: confirmReset }),
       S.app.can_uninstall ? el('button', { type: 'button', class: 'btn danger', text: 'Uninstall xChaos…', onclick: confirmUninstall }) : '',
       el('button', { type: 'button', class: 'btn danger', text: 'Quit xChaos', onclick: async () => {
         if (!confirm('Quit xChaos? Your client will disconnect.')) return;
         await act('/api/quit');
         document.body.replaceChildren(el('main', { class: 'locked-box', style: 'margin:15vh auto' }, el('h1', { text: 'xChaos has quit' }), el('p', { text: 'You can close this tab. Open the xChaos app to start it again.' })));
-      } })));
+      } }))),
+    el('div', { class: 'form-actions' },
+      el('button', { type: 'button', class: 'btn primary', text: 'Save', onclick: () => saveSettings(false) }),
+      el('button', { type: 'button', class: 'btn', text: 'Save & restart client', onclick: () => saveSettings(true) }),
+      el('span', { class: 'form-msg', id: 'form-msg' })));
   const syncMode = () => {
     const host = form.querySelector('input[name=mode]:checked').value === 'host';
     joinBox.hidden = host;
@@ -747,6 +805,28 @@ $('#tabs').addEventListener('click', e => {
 $('#btn-start').addEventListener('click', () => act('/api/start', null).then(r => { if (!r && S && !S.config.gamertag) setTab('settings'); }));
 $('#btn-restart').addEventListener('click', () => act('/api/restart', null, 'Restarting…'));
 $('#btn-stop').addEventListener('click', () => act('/api/stop', null, 'Stopped'));
+
+// Info button (narrow windows): shows the session details as an overlay.
+function showFacts(open) {
+  $('#main-header').classList.toggle('facts-open', open);
+  $('#btn-info').setAttribute('aria-expanded', String(open));
+}
+$('#btn-info').addEventListener('click', e => {
+  e.stopPropagation();
+  showFacts(!$('#main-header').classList.contains('facts-open'));
+});
+document.addEventListener('click', e => { if (!e.target.closest('#facts')) showFacts(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') showFacts(false); });
+
+// Tabs scroll sideways when they don't fit: fade the cut-off edge, and let a
+// mouse wheel scroll them too.
+const tabsEl = $('#tabs');
+edgeFade(tabsEl, 'fade');
+tabsEl.addEventListener('wheel', e => {
+  if (tabsEl.scrollWidth <= tabsEl.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  tabsEl.scrollLeft += e.deltaY;
+  e.preventDefault();
+}, { passive: false });
 
 (async function init() {
   try {
