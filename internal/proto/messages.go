@@ -7,7 +7,7 @@ import (
 )
 
 // AppVersion is the xChaos release version.
-const AppVersion = "0.1.7"
+const AppVersion = "0.1.8"
 
 // Hello is sent by a client to join (sealed with the invite key).
 type Hello struct {
