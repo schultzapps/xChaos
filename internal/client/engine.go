@@ -471,9 +471,9 @@ func (e *Engine) sendHelloLocked(now time.Time) {
 	}
 	e.write(dg, e.srvAddr)
 	if e.state == StateJoining && e.joinAttempts == 6 {
-		e.logLocked("warn", "No answer from the server after 5 tries. Check the server address and that the host's UDP port "+
+		e.logLocked("warn", "No answer from the server after 5 tries. Check the server address and that the room owner's UDP port "+
 			fmt.Sprint(e.opts.Invite.Port)+" is forwarded and their xChaos is running.")
-		e.stateMsg = "No answer from " + e.opts.Invite.Addr() + " — is the host online and the port forwarded?"
+		e.stateMsg = "No answer from " + e.opts.Invite.Addr() + " — is the room owner online and the port forwarded?"
 	}
 }
 
@@ -523,9 +523,9 @@ func (e *Engine) handleWelcomeLocked(b []byte) {
 	e.setStateLocked(StateConnected, "Connected")
 	where := e.opts.Invite.Addr()
 	if w.Host {
-		where = "your own server (hosting)"
+		where = "your own server (your room)"
 	}
-	e.logLocked("info", fmt.Sprintf("Joined session %s on %s as %q (player #%d)", w.Session, where, e.opts.Name, w.ID))
+	e.logLocked("info", fmt.Sprintf("Joined room %s on %s as %q (player #%d)", w.Session, where, e.opts.Name, w.ID))
 }
 
 // ---- receiving ----
@@ -539,7 +539,7 @@ func (e *Engine) handle(b []byte, from *net.UDPAddr) {
 	if len(b) == 5 && b[0] == proto.Magic0 && b[1] == proto.Magic1 && b[3] == proto.TAuthFail {
 		e.mu.Lock()
 		if sameAddr(from, e.srvAddr) && e.state != StateConnected {
-			msg := "The host rejected the join code. Ask the host for their current code (it changes if they press New join code)."
+			msg := "The room rejected the join code. Ask the room owner for their current code (it changes if they press New join code)."
 			if b[4] == proto.AuthFailVersion {
 				msg = "The server runs an incompatible xChaos version. Everyone must use the same version."
 			}
@@ -610,7 +610,7 @@ func (e *Engine) handleServerMsgLocked(typ byte, msg []byte) {
 		for id, p := range e.peers {
 			if !keep[id] {
 				delete(e.peers, id)
-				e.logLocked("info", p.Name+" left the session")
+				e.logLocked("info", p.Name+" left the room")
 			}
 		}
 		e.rebuildRemoteMACsLocked()
@@ -658,15 +658,15 @@ func (e *Engine) handleServerMsgLocked(typ byte, msg []byte) {
 		var k proto.Kicked
 		json.Unmarshal(msg, &k)
 		reason := proto.CleanText(k.Reason, 120)
-		e.logLocked("error", "Removed from the session: "+reason)
+		e.logLocked("error", "Removed from the room: "+reason)
 		e.resetSessionLocked(StateKicked, reason)
 	case proto.TAdminResult:
 		var r proto.AdminResult
 		if json.Unmarshal(msg, &r) == nil {
 			if r.OK {
-				e.logLocked("info", "Host command accepted")
+				e.logLocked("info", "Room owner command accepted")
 			} else {
-				e.logLocked("error", "Host command refused: "+proto.CleanText(r.Error, 80))
+				e.logLocked("error", "Room owner command refused: "+proto.CleanText(r.Error, 80))
 			}
 		}
 	}
@@ -881,7 +881,7 @@ func (e *Engine) updatePathLocked(p *Peer, now time.Time) {
 	case "direct", "lan":
 		e.logLocked("info", fmt.Sprintf("%s: direct connection established via %s (%.0f ms)", p.Name, p.direct, p.dstats.rtt))
 	case "host":
-		e.logLocked("info", fmt.Sprintf("%s: connected through the host server (%.0f ms)", p.Name, p.rstats.rtt))
+		e.logLocked("info", fmt.Sprintf("%s: connected through the room owner's server (%.0f ms)", p.Name, p.rstats.rtt))
 	case "relay":
 		if old == "direct" || old == "lan" {
 			e.logLocked("warn", fmt.Sprintf("%s: direct connection lost, falling back to the server relay", p.Name))

@@ -1,5 +1,5 @@
 'use strict';
-// Hosting setup guide. Personalized with this PC's addresses. Text only
+// Room setup guide (for the room owner). Personalized with this PC's addresses. Text only
 // (textContent via el()); never innerHTML.
 
 function el(tag, props, ...kids) {
@@ -59,7 +59,7 @@ async function load() {
 
   // ---- top: who needs this, and is it already done? ----
   g.append(el('div', { class: 'callout' },
-    b('Only the person hosting needs this page. '),
+    b('Only the person who creates the room needs this page. '),
     'Friends who are joining don\'t change anything on their router. They just type in your join code.'));
 
   if (R.outside) {
@@ -70,13 +70,13 @@ async function load() {
   } else if (R.nat === 'cgnat') {
     g.append(el('div', { class: 'alert error' }, el('div', { class: 't', text: 'Port forwarding probably can\'t work on your internet connection' }),
       el('div', { class: 'd', text: `Your internet provider shares one address (${R.external}) between several customers. This is called CGNAT, and it blocks incoming connections no matter what you set on your router.` }),
-      el('div', { class: 'f', text: 'Let a friend host instead (only one person needs a normal connection), or ask your provider for a "public IP address". Some give one free on request.' })));
+      el('div', { class: 'f', text: 'Let a friend create the room instead (only one person needs a normal connection), or ask your provider for a "public IP address". Some give one free on request.' })));
   } else if (!S.running || S.config.mode !== 'host') {
     g.append(el('div', { class: 'alert warn' }, el('div', { class: 't', text: 'Try the automatic way first' }),
-      el('div', { class: 'd', text: 'In xChaos, choose Settings › Host a session, then press Start. xChaos asks your router to set this up by itself, which works on most home routers. Come back here only if the Host tab says it didn\'t work.' })));
+      el('div', { class: 'd', text: 'In xChaos, open the Room tab, choose Create a room, press Save, then Start. xChaos asks your router to set this up by itself, which works on most home routers. Come back here only if the Room tab says it didn\'t work.' })));
   } else if (R.state === 'failed' || R.state === 'off') {
     g.append(el('div', { class: 'alert warn' }, el('div', { class: 't', text: R.state === 'off' ? 'Automatic router setup is turned off' : 'Your router didn\'t accept automatic setup, so let\'s do it by hand' }),
-      el('div', { class: 'd', text: R.err || 'Turn it on in Settings › Host, or follow the steps below.' }),
+      el('div', { class: 'd', text: R.err || 'Turn it on in Settings › Room, or follow the steps below.' }),
       el('div', { class: 'f', text: 'Takes about 5 minutes. You only do it once.' })));
   }
 
@@ -128,7 +128,7 @@ async function load() {
     el('details', { class: 'brands' }, el('summary', { text: 'Where it is on common routers' }),
       el('div', { class: 'tablewrap' }, el('table', null, el('tbody', null, brands.map(([n, path]) => el('tr', null, el('td', null, b(n)), el('td', { text: path })))))),
       el('p', { class: 'hint', text: 'Menus move around between models and updates. If yours looks different, search the web for your router\'s model name plus "port forwarding".' })),
-    p(b('Don\'t use "Port Triggering" or "DMZ". '), 'Port triggering won\'t work for hosting, and DMZ exposes your whole PC to the internet. You want a forwarding rule for one port.')));
+    p(b('Don\'t use "Port Triggering" or "DMZ". '), 'Port triggering won\'t work for a room, and DMZ exposes your whole PC to the internet. You want a forwarding rule for one port.')));
 
   g.append(step(3, 'Add the rule',
     p('Click ', b('Add'), ', ', b('Create'), ' or ', b('+'), ', then copy each value from ', b('Your details'), ' above into the matching box. Leave anything else (like "Remote/Source IP") empty or on "Any".')));
@@ -141,7 +141,7 @@ async function load() {
     p('Same idea for the Xbox, if xChaos ever reports an IP address conflict.')));
 
   const winFw = [
-    li('The first time you host, Windows shows ', b('Windows Security Alert'), ' about xChaos. Tick ', b('Private networks'), ' and click ', b('Allow access'), '.'),
+    li('The first time you create a room, Windows shows ', b('Windows Security Alert'), ' about xChaos. Tick ', b('Private networks'), ' and click ', b('Allow access'), '.'),
     li('Missed it? Open Start, type ', b('Allow an app through Windows Firewall'), ', click ', b('Change settings'), ', find xChaos and tick ', b('Private'), '.'),
     li('Check your home network is Private: Settings › Network & Internet › Ethernet › Network profile type › ', b('Private'), '.'),
   ];
@@ -154,21 +154,21 @@ async function load() {
     el('details', null, el('summary', { text: isWin ? 'On a Mac instead?' : 'On Windows instead?' }), el('ul', null, isWin ? macFw : winFw))));
 
   g.append(step(7, 'Test it with a friend',
-    p('Text your join code to a friend. When they connect, the Host tab shows a green check: ', el('i', { text: '"… connected from the internet"' }), '.'),
+    p('Text your join code to a friend. When they connect, the Room tab shows a green check: ', el('i', { text: '"… connected from the internet"' }), '.'),
     p(el('span', { class: 'muted', text: 'You can\'t really test it from your own house: many routers can\'t connect from inside your home to your own internet address, even when everything is set up right.' }))));
 
   // ---- troubleshooting ----
   g.append(el('section', { class: 'card step' }, el('h2', { text: 'Still not working? Friend stuck on "Connecting…"' }),
     el('ol', { class: 'checklist' },
       li(b('Same code? '), 'If you pressed "New join code", the old one stopped working. Send the new one.'),
-      li(b('Is xChaos started on your PC, in Host mode? '), 'The status at the top should say Connected / Hosting.'),
+      li(b('Is xChaos started on your PC, with Create a room chosen? '), 'The status at the top should say Connected / You own this room.'),
       li(b('UDP? '), 'The rule must be UDP (or Both). TCP alone won\'t work.'),
       li(b('Right PC? '), 'The rule must point to ', code(pcIP), '. If the PC\'s address changed, edit the rule (and do step 5).'),
       li(b('Right port? '), 'Every port box should say ', code(port), '.'),
-      li(b('Two routers? '), 'If your internet company\'s box is a modem and a router, and you added your own router behind it, the port must be opened on the company\'s box too (pointing at your router), or the company\'s box set to "bridge mode". xChaos warns about this on the Host tab when it can tell.'),
-      li(b('Shared internet address (CGNAT)? '), 'If your router\'s status page shows an "Internet/WAN IP" starting with 100.64 to 100.127, or one that doesn\'t match your real internet address, your provider shares addresses and incoming connections are impossible. Ask for a public IP, or let someone else host.'),
-      li(b('VPN? '), 'Turn off any VPN on the hosting PC while hosting.'),
-      li(b('Last resort: '), 'let someone else in the group host. Only one person needs a router that cooperates, and xChaos works the same whoever hosts.'))));
+      li(b('Two routers? '), 'If your internet company\'s box is a modem and a router, and you added your own router behind it, the port must be opened on the company\'s box too (pointing at your router), or the company\'s box set to "bridge mode". xChaos warns about this on the Room tab when it can tell.'),
+      li(b('Shared internet address (CGNAT)? '), 'If your router\'s status page shows an "Internet/WAN IP" starting with 100.64 to 100.127, or one that doesn\'t match your real internet address, your provider shares addresses and incoming connections are impossible. Ask for a public IP, or let someone else create the room.'),
+      li(b('VPN? '), 'Turn off any VPN on your PC while your room is open.'),
+      li(b('Last resort: '), 'let someone else in the group create the room. Only one person needs a router that cooperates, and xChaos works the same whoever owns the room.'))));
 }
 
 load().catch(e => {

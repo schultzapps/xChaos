@@ -47,7 +47,7 @@ function icon(name) {
 }
 
 let S = null;          // latest state from the app
-let tab = 'overview';
+let tab = 'players';
 let pollTimer = null;
 let installedSeen = false; // "xChaos is installed" banner dismissed
 let mouseDown = false;   // the user may be dragging to select text
@@ -81,14 +81,20 @@ function bytes(n) {
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
   return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${u[i]}`;
 }
+// Ping colors for System Link play. These games were made for a LAN and
+// most have little or no lag compensation, so the bands are tight:
+//   < 50 ms   feels like a LAN
+//   < 100 ms  plays well; the game host's edge starts to show
+//   < 150 ms  noticeable lag in shooters
+//   150+ ms   laggy; matches the "High ping" notice (app/view.go)
 function rttClass(v) {
   if (!(v > 0)) return '';
-  if (v < 60) return 'q-good';
-  if (v < 120) return 'q-ok';
-  if (v < 180) return 'q-warn';
+  if (v < 50) return 'q-good';
+  if (v < 100) return 'q-ok';
+  if (v < 150) return 'q-warn';
   return 'q-bad';
 }
-const PATH = { direct: 'Direct', lan: 'Same LAN', relay: 'Relayed', host: 'Via host', down: 'Down', connecting: 'Connecting…', you: 'You' };
+const PATH = { direct: 'Direct', lan: 'Same LAN', relay: 'Relayed', host: 'Via owner', down: 'Down', connecting: 'Connecting…', you: 'You' };
 const STATE = { stopped: 'Stopped', starting: 'Starting…', joining: 'Connecting…', connected: 'Connected', reconnecting: 'Reconnecting…', rejected: 'Rejected', kicked: 'Removed', error: 'Error' };
 const fmtTime = t => new Date(t).toLocaleTimeString([], { hour12: false });
 
@@ -170,22 +176,23 @@ function renderStatus() {
   dot.className = 'dot ' + ({ connected: 'connected', starting: 'busy', joining: 'busy', reconnecting: 'busy', rejected: 'error', kicked: 'error', error: 'error' }[st.state] || '');
   $('#status-state').textContent = STATE[st.state] || st.state;
   $('#status-msg').textContent = st.state === 'connected'
-    ? (st.is_host ? 'Hosting this session' : `Joined ${st.server}`)
+    ? (st.is_host ? 'You own this room' : `Joined ${st.server}`)
     : st.message;
   $('#status-msg').title = $('#status-msg').textContent; // full text where it's cut short
 
   const facts = $('#facts');
   facts.replaceChildren();
   const fact = (k, v, cls) => facts.append(el('div', null, el('dt', { text: k }), el('dd', { text: v, class: cls })));
-  fact('Gamertag', S.config.gamertag || '(not set)');
-  fact('Mode', S.config.mode === 'host' ? 'Host' : 'Join');
+  // Just what the rest of the console doesn't already show: whether your
+  // Xbox is seen, and how long you've been connected. Players, room lock and
+  // pings live on the Overview tab.
   if (S.running && st.state === 'connected') {
-    fact('Players', st.max_players ? `${st.players} / ${st.max_players}` : String(st.players));
-    fact('Server ping', st.is_host ? 'local' : ms(st.server_rtt), st.is_host ? '' : rttClass(st.server_rtt));
     fact('Xbox', S.xboxes && S.xboxes.length ? `${S.xboxes.length} detected` : 'not detected', S.xboxes && S.xboxes.length ? 'q-good' : 'q-warn');
-    fact('Up', dur(st.uptime));
-    if (st.locked) fact('Session', 'Locked', 'q-warn');
+    fact('Connected', dur(st.connected_for)); // since the latest (re)connect
   }
+  // Nothing to show while stopped: no info button opening an empty box.
+  $('#btn-info').hidden = !facts.children.length;
+  if (!facts.children.length) showFacts(false);
   // On narrow windows the facts sit behind the info button; a dot on it
   // flags one that needs attention (e.g. no Xbox detected).
   const flag = facts.querySelector('.q-bad') ? 'bad' : facts.querySelector('.q-warn') ? 'warn' : '';
@@ -198,26 +205,25 @@ function renderStatus() {
   $('#demo-banner').hidden = !S.app.demo;
   $('#installed-banner').hidden = !S.app.just_installed || installedSeen;
 
-  const errs = S.alerts.filter(a => a.sev === 'error').length;
-  const warns = S.alerts.filter(a => a.sev === 'warn').length;
-  const b = $('#badge-alerts');
-  b.hidden = !(errs || warns);
-  b.textContent = String(errs || warns);
-  b.className = 'badge' + (errs ? '' : ' warn');
-  $('#tab-host').hidden = !(S.config.mode === 'host' || S.status.can_admin);
 }
 
 // ---------- tabs ----------
 function render() {
   if (!S) return;
   renderStatus();
-  if (tab === 'settings') {
+  alertCounts();
+  if (onSettings()) {
     if (!settingsLoaded) renderSettings();
+    else showSettingsPage();
+    return;
+  }
+  if (tab === 'room') {
+    renderRoom();
     return;
   }
   const main = $('#main');
   const scroll = window.scrollY;
-  const view = { overview: viewOverview, connections: viewConnections, network: viewNetwork, host: viewHost, log: viewLog, packets: viewPackets }[tab];
+  const view = { players: viewPlayers, ping: viewPing, alerts: viewAlerts, connections: viewConnections, network: viewNetwork, log: viewLog, packets: viewPackets }[tab];
   if (tab === 'log' && document.activeElement && document.activeElement.id === 'log-filter') return;
   // Hold still while the user is selecting text, and briefly afterwards so
   // they can copy it. Not longer: a forgotten highlight must not freeze the
@@ -259,14 +265,46 @@ window.addEventListener('resize', () => {
   document.querySelectorAll('.tablewrap').forEach(x => edgeFade(x, 'more'));
 });
 
+// Tabs that hold pages, shown in the bar under the tabs. A tab opens on the
+// page you last had open in it.
+const PAGES = {
+  overview: { label: 'Overview pages', pages: [['players', 'Players'], ['ping', 'Ping'], ['alerts', 'Alerts']] },
+  settings: { label: 'Settings pages', pages: [['s-player', 'Player'], ['s-room', 'Room'], ['s-network', 'Network'], ['s-advanced', 'Advanced'], ['s-app', 'App']] },
+  diag: { label: 'Diagnostics pages', pages: [['connections', 'Connections'], ['network', 'My Network'], ['log', 'Log'], ['packets', 'Packets']] },
+};
+const lastPage = { overview: 'players', settings: 's-player', diag: 'connections' };
+const onSettings = () => groupOf(tab) === 'settings';
+const groupOf = t => Object.keys(PAGES).find(g => PAGES[g].pages.some(([id]) => id === t));
+
 function setTab(t) {
+  if (PAGES[t]) t = lastPage[t];
   const prev = tab;
   tab = t;
+  const group = groupOf(t);
+  if (group) lastPage[group] = t;
+  const top = group || t;
   document.querySelectorAll('#tabs button').forEach(b => {
-    b.classList.toggle('active', b.dataset.tab === t);
-    if (b.dataset.tab === t) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    b.classList.toggle('active', b.dataset.tab === top);
+    if (b.dataset.tab === top) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
-  settingsLoaded = false;
+  // Shown when the tabs are folded into the menu, to say where you are.
+  const tb = document.querySelector(`#tabs button[data-tab="${top}"]`);
+  $('#page-title').textContent = tb ? tb.firstChild.textContent.trim() : '';
+  const nav = $('#subtabs');
+  nav.hidden = !group;
+  if (group && nav.dataset.group !== group) {
+    nav.dataset.group = group;
+    nav.setAttribute('aria-label', PAGES[group].label);
+    nav.replaceChildren(...PAGES[group].pages.map(([id, name]) => el('button', { 'data-sub': id }, name)));
+    alertCounts();
+  }
+  document.querySelectorAll('#subtabs button').forEach(b => {
+    b.classList.toggle('active', b.dataset.sub === t);
+    b.setAttribute('aria-current', b.dataset.sub === t ? 'page' : 'false');
+  });
+  // Moving between Settings pages keeps the form, and anything typed in it.
+  if (groupOf(prev) !== 'settings' || group !== 'settings') settingsLoaded = false;
+  roomForm = null;
   if ((prev === 'packets') !== (t === 'packets')) connect();
   if (t === 'packets' && S && !S.trace_on) act('/api/trace', { on: true });
   if (prev === 'packets' && t !== 'packets') act('/api/trace', { on: false });
@@ -304,14 +342,14 @@ function ipCell(list, clash, emptyText) {
 
 function playersTable() {
   const rows = S.players || [];
-  if (!S.running) return el('div', { class: 'empty', text: 'Start the client to see the players in your session.' });
-  const head = ['Gamertag', 'Status', 'Xbox IP', 'System Link IP', 'Xbox MAC', 'Console', 'PC IP', 'Adapter', 'Ping', 'Loss', 'Path'];
+  if (!S.running) return el('div', { class: 'empty', text: 'Start the client to see the players in your room.' });
+  const admin = S.status.can_admin;
+  const head = ['Gamertag', 'Xbox IP', 'System Link IP', 'Xbox MAC', 'Console', 'Adapter', 'Ping', 'Loss', ...(admin ? [''] : [])];
   return el('div', { class: 'tablewrap stackwrap' }, labelled(head, el('table', { class: 'sticky1 stack' },
     el('thead', null, el('tr', null, head.map(h => el('th', { text: h })))),
     el('tbody', null, rows.map(r => el('tr', { class: r.me ? 'me' : '' },
-      el('td', null, el('b', { text: r.name }), r.me ? el('span', { class: 'tag you', text: 'you' }) : null,
-        r.host ? el('span', { class: 'tag host', text: 'host' }) : null),
-      el('td', null, el('span', { class: 'pill ' + (r.online ? 'ok' : 'down'), text: r.online ? 'Online' : 'Silent' })),
+      el('td', null, el('b', { text: r.name }),
+        r.host ? el('span', { class: 'tag host', text: 'owner', title: 'Created this xChaos room' }) : null),
       ipCell(r.xbox_ips, r.ip_clash, r.xbox_macs && r.xbox_macs.length ? 'learning…' : '—'),
       ipCell(r.sl_ips, r.ip_clash),
       el('td', null, (r.xbox_macs || []).length ? r.xbox_macs.map((m, i) => {
@@ -319,12 +357,11 @@ function playersTable() {
         return el('span', { class: bad ? 'clash' : 'mono' }, i ? ', ' : '', m, bad ? el('span', { class: 'clash-tag', text: 'DUPLICATE' }) : null);
       }) : el('span', { class: 'q-warn', text: 'no Xbox' })),
       el('td', { text: r.vendor || (r.xbox_macs && r.xbox_macs.length ? 'Xbox' : '—') }),
-      el('td', { class: 'mono', text: r.pc_ip || '—' }),
       el('td', null, r.capture === 'error' ? el('span', { class: 'q-bad', text: 'capture error' })
         : el('span', { class: r.wired ? '' : 'q-warn', text: r.wired ? 'Wired' : (r.capture === 'sim' ? 'Simulated' : 'Wi-Fi / other') })),
       el('td', { class: rttClass(r.rtt), text: r.me ? '—' : ms(r.rtt) }),
       el('td', { class: r.loss >= 3 ? 'q-bad' : '', text: r.me ? '—' : pct(r.loss) }),
-      el('td', null, r.me ? el('span', { class: 'muted', text: '—' }) : el('span', { class: 'pill ' + r.path, text: PATH[r.path] || r.path })),
+      admin ? el('td', null, r.me || r.host ? null : kickButton(r)) : null,
     ))))));
 }
 
@@ -353,36 +390,76 @@ function matrixTable() {
           el('div', { class: 'cell-rtt ' + rttClass(c.rtt), text: ms(c.rtt) }),
           el('div', { class: 'cell-sub' + (c.loss >= 3 ? ' q-bad' : ''), text: `${PATH[c.path] || c.path}${c.loss > 0 ? ' · ' + pct(c.loss) : ''}` }));
       })))));
-  return el('div', null, el('div', { class: 'tablewrap' }, t),
-    el('div', { class: 'legend' },
-      el('span', { class: 'q-good', text: '● < 60 ms' }), el('span', { class: 'q-ok', text: '● < 120 ms' }),
-      el('span', { class: 'q-warn', text: '● < 180 ms' }), el('span', { class: 'q-bad', text: '● 180+ ms / down' }),
-      el('span', { text: 'Each row is that player\'s own measurement to every other player.' })));
+  return el('div', { class: 'tablewrap' }, t);
 }
 
 function hostPick() {
   const hs = (S.matrix && S.matrix.hosts) || [];
   if (!S.running || hs.length < 2) return null;
-  const best = hs[0];
-  const head = best.complete
-    ? el('div', null, 'Best player to host the match on their Xbox: ', el('b', { text: best.name }),
-      ` (farthest player ${ms(best.worst)}, average ${ms(best.avg)})`)
-    : el('div', { text: 'Not every player can reach every other yet, so there\'s no host recommendation.' });
-  return el('div', { class: 'card', style: 'margin-top:14px' },
-    el('h3', { text: 'Who should host the match?' }), head,
-    el('p', { class: 'muted small', text: 'In System Link the console that creates the match is the game host: it plays with zero lag, and everyone else plays at their ping to it. The fairest host is the player whose farthest opponent is closest.' }),
-    el('div', { class: 'row small' }, hs.map((h, i) => el('span', { class: 'tag' + (i === 0 && h.complete ? ' you' : '') },
-      `${i + 1}. ${h.name}: ${h.complete ? 'worst ' + ms(h.worst) : 'missing links'}`))));
+  // Ranked by each player's ping to their farthest opponent: lowest is the
+  // fairest game host. The top row is the pick.
+  return el('div', { class: 'card' },
+    hs[0].complete ? null : el('p', { class: 'muted small', text: 'Not every player can reach every other yet.' }),
+    el('table', { class: 'hostrank', style: 'margin-top:0' },
+      el('thead', null, el('tr', null, el('th', { text: '#' }), el('th', { text: 'Player' }), el('th', { text: 'Ping to farthest player' }))),
+      el('tbody', null, hs.map((h, i) => el('tr', { class: i === 0 && h.complete ? 'me' : null },
+        el('td', { class: 'muted', text: String(i + 1) }),
+        el('td', null, el('b', { text: h.name })),
+        h.complete ? el('td', { class: rttClass(h.worst), text: ms(h.worst) }) : el('td', { class: 'muted', text: 'missing links' }))))));
 }
 
-function viewOverview() {
+// Alerts: problems with a fix, and plain status messages. The Alerts page
+// button shows how many of each kind there are.
+function alertCounts() {
+  const b = document.querySelector('#subtabs button[data-sub="alerts"]');
+  if (!b) return;
+  const n = sev => (S && S.alerts ? S.alerts.filter(a => a.sev === sev).length : 0);
+  b.replaceChildren('Alerts', ...[['error', 'needs a fix', 'need a fix'], ['warn', 'warning', 'warnings'], ['info', 'message', 'messages']]
+    .filter(([sev]) => n(sev))
+    .map(([sev, one, many]) => { const k = n(sev); return el('span', { class: 'badge ' + sev, title: `${k} ${k === 1 ? one : many}`, text: String(k) }); }));
+}
+
+// Kick and lock, for the room owner (or the admin of a standalone server).
+function kickButton(p) {
+  return el('button', { class: 'btn small danger', text: 'Kick', onclick: async () => {
+    if (!confirm(`Kick ${p.name}? They can rejoin with the join code unless you lock the room or make a new join code.`)) return;
+    act('/api/host', { action: 'kick', id: p.id }, `${p.name} removed`);
+  } });
+}
+function lockBar() {
+  if (!S.running || !S.status.can_admin) return null;
+  const locked = S.status.locked;
+  // The padlock and the words both show how the room is now; pressing the
+  // button switches it, and the tooltip says so.
+  const pad = svg('svg', { viewBox: '0 0 24 24', class: 'lock-icon ' + (locked ? 'shut' : 'open'), 'aria-hidden': 'true' });
+  pad.append(
+    svg('rect', { x: 4.5, y: 10.5, width: 15, height: 11, rx: 2.5 }),
+    svg('path', { d: locked ? 'M8 10.5V7.5a4 4 0 0 1 8 0v3' : 'M8 10.5V7.5a4 4 0 0 1 7.6-1.75' }),
+    svg('circle', { cx: 12, cy: 16, r: 1.4, class: 'keyhole' }));
+  return el('div', { class: 'row', style: 'margin-top:10px' },
+    el('button', { class: 'btn small lock-btn',
+      title: locked ? 'Nobody new can join. Click to open the room to anyone with the join code.' : 'Anyone with the join code can join. Click to lock the room once everyone is in.',
+      onclick: () => act('/api/host', { action: locked ? 'unlock' : 'lock' }) }, pad, locked ? 'Room locked' : 'Room open'));
+}
+
+function viewPlayers() {
   const c = S.counters || {};
   return el('div', null,
-    S.alerts.length ? [el('h2', { text: 'Problems' }), alertList()] : null, // no section when there are none
-    el('h2', { text: 'Players' }), playersTable(),
-    el('p', { class: 'hint', text: 'Every console in the session needs its own IP address. PC IPs don\'t matter: only the Xboxes share the virtual LAN. Original Xbox games always use 0.0.0.1 as their System Link IP, which is normal.' }),
-    el('h2', { text: 'Ping between every pair of players' }), matrixTable(), hostPick(),
+    playersTable(),
+    lockBar(),
+    el('p', { class: 'hint', text: 'Every console in the room needs its own IP address. PC IPs don\'t matter: only the Xboxes share the virtual LAN. Original Xbox games always use 0.0.0.1 as their System Link IP, which is normal.' }),
     S.running ? el('p', { class: 'muted small', text: `Your Xbox traffic: ${c.frames_out || 0} frames sent (${bytes(c.bytes_out)}), ${c.frames_in || 0} received (${bytes(c.bytes_in)}).` }) : null);
+}
+
+// The grid of every player's ping to every other, then who should host
+// the match on their Xbox, ranked from it.
+function viewPing() {
+  const best = hostPick();
+  return el('div', null, matrixTable(), best ? [el('h2', { text: 'Best host' }), best] : null);
+}
+
+function viewAlerts() {
+  return S.alerts.length ? alertList() : el('div', { class: 'empty', text: 'No alerts. Everything looks fine.' });
 }
 
 // ---------- connections ----------
@@ -398,32 +475,83 @@ function sparkline(hist) {
   return s;
 }
 
+// Connections: one row per player with what matters when something's wrong
+// (path, ping, jitter, loss, the last minute of ping, and any problems), and
+// the raw counters a click away. Open rows stay open across live updates.
+const openConns = new Set();
+
+// The problems worth flagging for one player, worst first.
+function connIssues(p) {
+  const out = [];
+  const add = (sev, text, title) => out.push({ sev, text, title });
+  if (p.path === 'down') add('bad', 'No connection', 'Neither the direct nor the relayed path is getting through.');
+  if (p.loss >= 3) add('bad', `${pct(p.loss)} loss`, 'Packets are being lost. Expect rubber-banding or desyncs.');
+  if (p.drop_spoof) add('bad', `${p.drop_spoof} spoofed`, 'Frames from them claimed another console\'s address and were blocked.');
+  if (p.bad_auth || p.replays) add('bad', 'Crypto errors', `${p.bad_auth} failed authentication, ${p.replays} replays rejected.`);
+  if (p.jitter >= 30) add('warn', `Jitter ${ms(p.jitter)}`, 'Their ping swings a lot, usually Wi-Fi or a busy connection.');
+  if (p.rtt >= 150) add('warn', 'High ping', 'Above about 150 ms, System Link games may lag or desync.');
+  if (p.app && S.app.version && p.app !== S.app.version) add('warn', `xChaos ${p.app}`, `They run xChaos ${p.app}; you run ${S.app.version}.`);
+  if (!p.report || p.report_age > 10) add('warn', 'No report', 'Their xChaos hasn\'t sent a status report lately.');
+  if (p.path === 'relay') add('info', 'Relayed', 'No direct connection, so traffic goes through the room owner\'s PC. Usually fine; it adds a little ping.');
+  if (p.drop_policy || p.drop_rate) add('info', `${p.drop_policy + p.drop_rate} filtered`, `${p.drop_policy} not System Link traffic, ${p.drop_rate} over the rate limit.${p.last_drop ? ' Last: ' + p.last_drop : ''}`);
+  return out;
+}
+
 function viewConnections() {
   if (!S.running) return el('div', { class: 'empty', text: 'Start the client to see connections.' });
   const st = S.status;
-  const me = el('div', { class: 'card' }, el('h3', { text: 'You → server' }),
-    el('dl', { class: 'kv' },
-      el('dt', { text: 'Server' }), el('dd', { class: 'mono', text: st.is_host ? 'Built-in (you are hosting)' : st.server }),
-      el('dt', { text: 'Ping / loss' }), el('dd', { text: st.is_host ? 'local' : `${ms(st.server_rtt)} / ${pct(st.server_loss)}` }),
-      el('dt', { text: 'Your public address' }), el('dd', { class: 'mono', text: st.is_host ? '(hosting)' : (st.public_addr || '—') }),
-      el('dt', { text: 'Your UDP port' }), el('dd', { class: 'mono', text: String(st.local_port || '—') })));
-  const peers = (S.peers || []).map(p => el('div', { class: 'card' },
-    el('div', { class: 'row' }, el('h3', { text: p.name }), p.host ? el('span', { class: 'tag host', text: 'host' }) : null,
-      el('span', { class: 'spacer' }), el('span', { class: 'pill ' + p.path, text: PATH[p.path] || p.path })),
-    el('dl', { class: 'kv' },
-      el('dt', { text: 'Ping' }), el('dd', { class: rttClass(p.rtt), text: `${ms(p.rtt)}  (jitter ${ms(p.jitter)})` }),
-      el('dt', { text: 'Loss' }), el('dd', { class: p.loss >= 3 ? 'q-bad' : '', text: pct(p.loss) }),
-      el('dt', { text: 'Direct path' }), el('dd', { class: 'mono', text: p.direct_addr ? `${p.direct_addr} · ${ms(p.direct_rtt)}` : (p.relay_only ? 'disabled (relay-only)' : 'not established') }),
-      el('dt', { text: 'Relay path' }), el('dd', { text: `${ms(p.relay_rtt)} · loss ${pct(p.relay_loss)}` }),
-      el('dt', { text: 'Their address' }), el('dd', { class: 'mono', text: p.addr || (p.host ? 'host (via server)' : 'hidden (relay-only)') }),
-      el('dt', { text: 'Xbox frames' }), el('dd', { text: `sent ${p.tx_frames} (${bytes(p.tx_bytes)}) · received ${p.rx_frames} (${bytes(p.rx_bytes)})` }),
-      el('dt', { text: 'Blocked from them' }), el('dd', { class: p.drop_spoof ? 'q-bad' : '', text: `${p.drop_policy} filtered · ${p.drop_spoof} spoofed · ${p.drop_rate} rate-limited${p.last_drop ? ' (last: ' + p.last_drop + ')' : ''}` }),
-      el('dt', { text: 'Crypto' }), el('dd', { text: `${p.bad_auth} failed authentication · ${p.replays} replays rejected` }),
-      el('dt', { text: 'Their report' }), el('dd', { text: p.report ? ago(p.report_age) : 'none yet' }),
-      el('dt', { text: 'Running' }), el('dd', { text: `xChaos ${p.app} on ${p.os}` })),
-    el('div', { class: 'muted small', text: 'Ping, last 60 s (dashed line = 100 ms)' }), sparkline(p.hist)));
-  return el('div', null, el('h2', { text: 'Connections' }), el('div', { class: 'grid' }, me, peers),
-    !S.peers || !S.peers.length ? el('p', { class: 'empty', text: 'No other players yet.' }) : null);
+  const item = (k, v, cls) => el('div', null, el('dt', { text: k }), el('dd', { class: cls, text: v }));
+  const me = el('dl', { class: 'conn-me' },
+    st.is_host ? item('Room server', 'On this PC (you own the room)')
+      : [item('Room server', st.server, 'mono'), item('Ping', ms(st.server_rtt), rttClass(st.server_rtt)),
+        item('Loss', pct(st.server_loss), st.server_loss >= 3 ? 'q-bad' : '')],
+    st.is_host ? null : item('Your public address', st.public_addr || '—', 'mono'),
+    item('Your UDP port', String(st.local_port || '—'), 'mono'));
+
+  const peers = S.peers || [];
+  const rows = peers.map(p => {
+    const key = String(p.id);
+    const issues = connIssues(p);
+    const spark = sparkline(p.hist);
+    spark.setAttribute('class', 'spark mini');
+    const kv = (...pairs) => el('dl', { class: 'kv' }, pairs.flatMap(([k, v, cls]) => [el('dt', { text: k }), el('dd', { class: cls || '', text: v })]));
+    const group = (title, body) => el('section', null, el('h4', { text: title }), body);
+    return el('details', { class: 'conn', open: openConns.has(key), ontoggle: e => (e.currentTarget.open ? openConns.add(key) : openConns.delete(key)) },
+      el('summary', { class: 'conn-row' },
+        el('span', { class: 'c-name' }, el('b', { text: p.name }), p.host ? el('span', { class: 'tag host', text: 'owner', title: 'Created this xChaos room' }) : null),
+        el('span', { class: 'c-ping ' + rttClass(p.rtt), text: ms(p.rtt) }),
+        el('span', { class: 'c-jit' + (p.jitter >= 30 ? ' q-warn' : ''), text: ms(p.jitter) }),
+        el('span', { class: 'c-loss' + (p.loss >= 3 ? ' q-bad' : ''), text: pct(p.loss) }),
+        el('span', { class: 'c-trend' }, spark),
+        el('span', { class: 'c-issues' + (issues.length ? '' : ' ok') }, issues.length
+          ? issues.map(i => el('span', { class: 'issue ' + i.sev, title: i.title, text: i.text }))
+          : el('span', { class: 'q-good', text: 'OK' })),
+        el('span', { class: 'chev', 'aria-hidden': 'true' })),
+      el('div', { class: 'conn-detail' },
+        group('Paths', kv(
+          ['In use', PATH[p.path] || p.path],
+          ['Direct', p.direct_addr ? `${ms(p.direct_rtt)} · ${p.direct_addr}` : (p.relay_only ? 'Off (relay only)' : 'Not established'), p.direct_addr ? 'mono' : 'muted'],
+          ['Relayed', `${ms(p.relay_rtt)} · ${pct(p.relay_loss)} loss`],
+          ['Their address', p.addr || (p.host ? 'Room owner (via the room server)' : 'Hidden (relay only)'), 'mono'])),
+        group('Xbox traffic', kv(
+          ['Sent', `${p.tx_frames} frames · ${bytes(p.tx_bytes)}`],
+          ['Received', `${p.rx_frames} frames · ${bytes(p.rx_bytes)}`])),
+        group('Blocked from them', kv(
+          ['Not System Link', String(p.drop_policy)],
+          ['Spoofed', String(p.drop_spoof), p.drop_spoof ? 'q-bad' : ''],
+          ['Rate-limited', String(p.drop_rate)],
+          ['Failed auth / replays', `${p.bad_auth} / ${p.replays}`, p.bad_auth || p.replays ? 'q-bad' : ''],
+          ...(p.last_drop ? [['Last blocked', p.last_drop]] : []))),
+        group('Their xChaos', kv(
+          ['Version', `${p.app || '?'} on ${p.os || '?'}`, p.app && S.app.version && p.app !== S.app.version ? 'q-warn' : ''],
+          ['Last report', p.report ? ago(p.report_age) : 'None yet', !p.report || p.report_age > 10 ? 'q-warn' : '']))));
+  });
+  return el('div', null,
+    me,
+    peers.length ? el('div', { class: 'conn-list' },
+      el('div', { class: 'conn-row conn-head', 'aria-hidden': 'true' },
+        ['Player', 'Ping', 'Jitter', 'Loss', 'Last 60 s', 'Issues', ''].map(t => el('span', { text: t }))),
+      rows) : el('p', { class: 'empty', text: 'No other players yet.' }));
 }
 
 // ---------- network ----------
@@ -470,21 +598,18 @@ function viewNetwork() {
 }
 
 // ---------- host: join code + reachability ----------
-function joinCodeCard() {
+function joinCodeSection() {
   const jc = S.join_code, link = S.invite;
-  return el('div', { class: 'card' },
+  return el('div', null,
     el('h3', { text: 'Your join code' }),
-    jc ? el('div', null,
-      el('div', { class: 'joincode-box' }, el('span', { class: 'joincode', text: jc }), el('span', { class: 'spacer' }),
-        el('button', { class: 'btn', text: 'Copy', onclick: () => navigator.clipboard.writeText(jc).then(() => toast('Join code copied')) })),
-      el('p', { class: 'muted', text: 'Text this to your friends. They type it into xChaos › Settings › Join code. Capital letters and dashes are optional, and a typo is caught straight away.' }))
+    jc ? el('div', { class: 'joincode-box' }, el('span', { class: 'joincode', text: jc }), el('span', { class: 'spacer' }),
+        el('button', { type: 'button', class: 'btn', text: 'Copy', onclick: () => navigator.clipboard.writeText(jc).then(() => toast('Join code copied')) }))
       : el('div', { class: 'empty', text: S.join_code_why || 'Press Start to create your join code.' }),
-    link ? el('details', { class: 'small' }, el('summary', { text: 'Full link (for pasting, or if you use a host name)' }),
+    link ? el('details', { class: 'small' }, el('summary', { text: 'Full link (for pasting, or if you use a domain name)' }),
       el('div', { class: 'invite-box' }, el('span', { text: link }), el('span', { class: 'spacer' }),
-        el('button', { class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Link copied')) }))) : null,
-    el('p', { class: 'hint', text: 'Only share it with your friends. Anyone with the code can join while the session is unlocked.' }),
+        el('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Link copied')) }))) : null,
     el('div', { class: 'row' },
-      el('button', { class: 'btn small', text: 'New join code', onclick: async () => {
+      el('button', { type: 'button', class: 'btn small', text: 'New join code', onclick: async () => {
         if (!confirm('Make a new join code? The old one stops working for new joins (players already connected stay connected). You\'ll need to text the new code to anyone still joining.')) return;
         await act('/api/new-code', null, 'New join code created');
       } })));
@@ -497,65 +622,157 @@ function reachCard() {
     el('div', null, el('div', { text: title }), sub ? el('div', { class: 'sub', text: sub }) : null));
   const items = [];
   if (!S.running) {
-    items.push(item('off', '–', 'Not hosting right now', 'Press Start to host. xChaos then checks all of this for you.'));
+    items.push(item('off', '–', 'Your room isn\'t open right now', 'Press Start to open it. xChaos then checks all of this for you.'));
   } else {
     switch (r.state) {
-      case 'ok': items.push(item('ok', '✓', `Your router opened port ${port} automatically (${r.method})`, r.permanent ? 'Your router only allows permanent openings. Remove "xChaos" from its port forwarding list if you stop using xChaos.' : 'Removed again automatically when you stop hosting.')); break;
+      case 'ok': items.push(item('ok', '✓', `Your router opened port ${port} automatically (${r.method})`, r.permanent ? 'Your router only allows permanent openings. Remove "xChaos" from its port forwarding list if you stop using xChaos.' : 'Removed again automatically when you press Stop.')); break;
       case 'trying': items.push(item('wait', '…', `Asking your router to open port ${port}…`)); break;
       case 'failed': items.push(item('bad', '✕', 'Your router didn\'t open the port automatically', r.err)); break;
-      case 'off': items.push(item('off', '–', 'Automatic router setup is off', 'Turn it on in Settings › Host, or set up port forwarding by hand with the guide below.')); break;
+      case 'off': items.push(item('off', '–', 'Automatic router setup is off', 'Turn it on in Settings › Room, or set up port forwarding by hand with the guide below.')); break;
     }
-    if (r.nat === 'cgnat') items.push(item('bad', '✕', 'Your internet provider shares your address with other customers (CGNAT)', 'Friends probably can\'t connect to you as host. Easiest fix: let a friend host.'));
+    if (r.nat === 'cgnat') items.push(item('bad', '✕', 'Your internet provider shares your address with other customers (CGNAT)', 'Friends probably can\'t connect to a room you create. Easiest fix: let a friend create the room.'));
     else if (r.nat === 'double-nat') items.push(item('bad', '✕', 'There\'s a second router between you and the internet', `Your router reports the address ${r.external}, which belongs to another box. The guide shows what to do.`));
     else if (r.nat === 'public') items.push(item('ok', '✓', `Your internet address: ${r.external}`));
-    if (r.outside) items.push(item('ok', '✓', `${r.outside} connected from the internet: hosting works!`));
-    else items.push(item('wait', '…', 'Waiting for the first friend to connect from outside your home', 'This turns green when someone joins. Testing from your own house usually doesn\'t work, even when everything is set up right.'));
+    if (r.outside) items.push(item('ok', '✓', `${r.outside} connected from the internet: your room is reachable!`));
+    else items.push(item('wait', '…', 'Waiting for the first friend to connect from outside your home'));
   }
   return el('div', { class: 'card', style: 'margin-top:14px' },
     el('h3', { text: 'Can friends reach you?' }),
     el('ul', { class: 'reach' }, items),
     el('div', { class: 'row', style: 'margin-top:8px' },
       el('a', { class: 'btn primary', href: '/guide', target: '_blank', text: 'Step-by-step setup guide' }),
-      S.running && (r.state === 'failed' || r.state === 'off') ? el('button', { class: 'btn', text: 'Try automatic setup again', onclick: () => act('/api/portmap', null, 'Asking your router…') }) : null),
-    el('p', { class: 'hint', text: 'Joining someone else\'s session instead? You don\'t need any of this.' }));
+      S.running && (r.state === 'failed' || r.state === 'off') ? el('button', { class: 'btn', text: 'Try automatic setup again', onclick: () => act('/api/portmap', null, 'Asking your router…') }) : null));
 }
 
-// ---------- host ----------
-function viewHost() {
-  const out = el('div', null, el('h2', { text: 'Host a session' }));
-  if (S.config.mode !== 'host' && !S.status.can_admin) {
-    out.append(el('div', { class: 'empty', text: 'Switch to "Host a session" in Settings to run the session from this PC.' }));
-    return out;
+// ---------- room ----------
+// One place to set up the room: join someone's with their code, or create
+// one and manage it. The form is built once per visit so typing isn't
+// lost; the live part under it (join code, router, players) refreshes.
+let roomForm = null;
+
+function renderRoom() {
+  const main = $('#main');
+  if (!roomForm || !main.contains(roomForm.node)) {
+    roomForm = buildRoomForm();
+    main.replaceChildren(roomForm.node);
   }
-  if (S.config.mode === 'host') {
-    out.append(joinCodeCard(), reachCard());
+  // Refill the live parts, keeping open drawers and sideways scroll.
+  const refill = (box, kids) => {
+    const scrolled = [...box.querySelectorAll('.tablewrap')].map(x => x.scrollLeft);
+    const open = new Set([...box.querySelectorAll('details[open] > summary')].map(x => x.textContent));
+    box.replaceChildren(kids);
+    box.querySelectorAll('details > summary').forEach(x => { if (open.has(x.textContent)) x.parentElement.open = true; });
+    box.querySelectorAll('.tablewrap').forEach((x, i) => { if (scrolled[i]) x.scrollLeft = scrolled[i]; edgeFade(x, 'more'); });
+  };
+  refill(roomForm.code, S.config.mode === 'host' ? joinCodeSection() : '');
+  refill(roomForm.live, roomLive());
+  roomForm.sync();
+}
+
+function buildRoomForm() {
+  const c = S.config;
+  const modeSeg = el('div', { class: 'seg mode-seg' },
+    el('label', null, el('input', { type: 'radio', name: 'mode', value: 'join', checked: c.mode !== 'host' }), el('span', { text: 'Join a room' })),
+    el('label', null, el('input', { type: 'radio', name: 'mode', value: 'host', checked: c.mode === 'host' }), el('span', { text: 'Create a room' })));
+
+  // Under the code box: how to type it, until the code checks out (or not).
+  const CODE_HINT = 'Capital letters and dashes are optional (a full xchaos:// link works too)';
+  const codeMsg = el('div', { id: 'code-msg', class: 'muted', text: CODE_HINT });
+  let checkTimer;
+  const checkCode = () => {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(async () => {
+      const inp = $('#f-invite');
+      const val = inp ? inp.value.trim() : '';
+      if (!val) { codeMsg.className = 'muted'; codeMsg.textContent = CODE_HINT; return; }
+      try {
+        const r = await api('/api/check-invite', { invite: val });
+        codeMsg.className = r.ok ? 'code-ok' : 'code-bad';
+        codeMsg.textContent = r.ok ? `✓ Code looks right (room at ${r.host}${r.port !== 34500 ? ', port ' + r.port : ''})` : r.error.charAt(0).toUpperCase() + r.error.slice(1);
+      } catch (_) { /* ignore */ }
+    }, 350);
+  };
+  const joinBox = el('div', { id: 'join-box' },
+    field('Join code', el('input', { type: 'text', id: 'f-invite', class: 'mono code-input', value: c.invite || '', placeholder: 'e.g. KQM4-XPA9-FDRW-T3HX',
+      autocomplete: 'off', spellcheck: 'false', oninput: checkCode })),
+    codeMsg);
+  setTimeout(checkCode, 0);
+  const code = el('div', { class: 'code-slot' }); // your join code, refreshed by renderRoom
+  const saveBtn = el('button', { type: 'button', class: 'btn', text: 'Save', disabled: true, onclick: saveRoom });
+  const form = el('form', { class: 'settings', onsubmit: e => { e.preventDefault(); if (!saveBtn.disabled) saveRoom(); } },
+    // Join or create: the page's main choice, on its own above the details.
+    modeSeg,
+    el('fieldset', null, joinBox, code), // one or the other shows
+    el('div', { class: 'form-actions' }, saveBtn, el('span', { class: 'form-msg', id: 'room-msg' })));
+  const live = el('div');
+  const sync = () => {
+    const host = form.querySelector('input[name=mode]:checked').value === 'host';
+    joinBox.hidden = host;
+    // One button, like Settings: grey with nothing to save, green once
+    // something changed. Every room setting is read when the client starts,
+    // so while it runs, saving also restarts it, and the label says so.
+    const dirty = roomChanged(roomFormConfig());
+    saveBtn.disabled = !dirty || S.app.demo;
+    saveBtn.classList.toggle('primary', dirty);
+    const switching = host !== (S.config.mode === 'host');
+    saveBtn.textContent = !(dirty && S.running) ? 'Save'
+      : host ? (switching ? 'Save & open room' : 'Save & restart room')
+      : (switching ? 'Save & join' : 'Save & rejoin');
+    // The live part describes the saved choice: hide it while the user is
+    // looking at the other one.
+    live.hidden = host !== (S.config.mode === 'host');
+    code.hidden = !host || S.config.mode !== 'host';
+    // Nothing to show until a new room is saved and has a join code.
+    form.querySelector('fieldset').hidden = host && code.hidden;
+  };
+  form.addEventListener('input', sync);
+  form.addEventListener('change', sync);
+  if (S.app.demo) form.querySelectorAll('input,select,textarea,button').forEach(n => (n.disabled = true));
+  const node = el('div', null,
+    S.app.demo ? el('p', { class: 'demo-banner', text: 'Room settings are read-only in demo mode.' }) : '',
+    form, live);
+  return { node, live, code, sync };
+}
+
+// roomLive is the refreshing part of the Room tab: for a room you own, the
+// router checks. The players, with Kick and Lock, are on Overview › Players.
+function roomLive() {
+  return el('div', null, S.config.mode === 'host' ? reachCard() : null);
+}
+
+// The room settings as the Room form has them now.
+function roomFormConfig() {
+  const v = id => $(id).value.trim();
+  return Object.assign({}, S.config, {
+    mode: $('input[name=mode]:checked').value,
+    invite: v('#f-invite'),
+  });
+}
+
+// Whether the form differs from the saved room settings. Unset and blank
+// count as the same.
+function roomChanged(cfg) {
+  const norm = x => JSON.stringify(x == null || x === '' ? null : x);
+  const was = S.config;
+  return norm(was.mode === 'host' ? 'host' : 'join') !== norm(cfg.mode) || norm(was.invite) !== norm(cfg.invite);
+}
+
+async function saveRoom() {
+  const cfg = roomFormConfig();
+  const msg = $('#room-msg');
+  msg.className = 'form-msg';
+  if (cfg.mode === 'join' && !cfg.invite) { msg.textContent = 'Enter the join code first.'; msg.className = 'form-msg err'; return; }
+  const restart = S.running;
+  try {
+    await api('/api/config', cfg);
+    S.config = cfg;
+    if (restart) await api('/api/restart');
+    msg.textContent = !restart ? 'Saved.' : cfg.mode === 'host' ? 'Saved. Restarting your room…' : 'Saved. Rejoining…';
+  } catch (e) {
+    msg.textContent = e.message;
+    msg.className = 'form-msg err';
   }
-  const h = S.host;
-  const locked = S.status.locked;
-  out.append(el('h2', { text: 'Players in your session' }));
-  out.append(el('div', { class: 'row' },
-    el('span', { class: 'pill ' + (locked ? 'relay' : 'ok'), text: locked ? 'Locked: nobody new can join' : 'Open: anyone with the link can join' }),
-    S.running ? el('button', { class: 'btn small', text: locked ? 'Unlock' : 'Lock session', onclick: () => act('/api/host', { action: locked ? 'unlock' : 'lock' }) }) : null));
-  if (!S.running) {
-    out.append(el('div', { class: 'empty', text: 'Not running.' }));
-    return out;
-  }
-  const rows = (h && h.clients) || (S.players || []).map(p => ({ id: p.id, name: p.name, host: p.host }));
-  const hostHead = ['Gamertag', 'Address', 'Joined', 'Last packet', 'Relayed', 'Rejected packets', ''];
-  out.append(el('div', { class: 'tablewrap stackwrap', style: 'margin-top:10px' }, labelled(hostHead, el('table', { class: 'sticky1 stack' },
-    el('thead', null, el('tr', null, hostHead.map(t => el('th', { text: t })))),
-    el('tbody', null, rows.map(c => el('tr', null,
-      el('td', null, el('b', { text: c.name }), c.host ? el('span', { class: 'tag host', text: 'you' }) : null),
-      el('td', { class: 'mono', text: c.host ? 'this PC' : (c.addr || '—') }),
-      el('td', { text: c.joined_ago !== undefined ? ago(c.joined_ago) : '—' }),
-      el('td', { text: c.last_seen !== undefined ? ago(c.last_seen) : '—' }),
-      el('td', { text: c.relay !== undefined ? `${c.relay} pkts (${c.relay_kb} KB)` : '—' }),
-      el('td', { text: c.dropped !== undefined ? String(c.dropped) : '—' }),
-      el('td', null, c.host || c.id === S.status.my_id ? null : el('button', { class: 'btn small danger', text: 'Kick', onclick: async () => {
-        if (!confirm(`Kick ${c.name}? They can rejoin with the join code unless you lock the session or make a new join code.`)) return;
-        act('/api/host', { action: 'kick', id: c.id }, `${c.name} removed`);
-      } })))))))));
-  return out;
+  roomForm && roomForm.sync();
 }
 
 // ---------- log ----------
@@ -613,7 +830,7 @@ async function renderSettings() {
     try { list = await (await fetch('/api/interfaces')).json(); } catch (_) { list = { interfaces: [] }; }
     ifaceCache = ifaceCache || list;
     // The user may have switched tabs, or opened Settings again, meanwhile.
-    if (tab !== 'settings' || seq !== settingsSeq) return;
+    if (!onSettings() || seq !== settingsSeq) return;
   }
   const c = S.config;
   const ifs = ifaceCache.interfaces || [];
@@ -623,64 +840,44 @@ async function renderSettings() {
     ifs.map(i => el('option', { value: i.id, selected: c.interface === i.id, disabled: !(i.up && i.mac && i.ips && i.ips.length),
       text: `${i.name} — ${i.kind}${i.ips && i.ips.length ? ', ' + i.ips[0] : ', no IP'}${i.gateway ? ', internet' : ''}` })));
 
-  const modeSeg = el('div', { class: 'seg' },
-    el('label', null, el('input', { type: 'radio', name: 'mode', value: 'join', checked: c.mode !== 'host' }), el('span', { text: 'Join a session' })),
-    el('label', null, el('input', { type: 'radio', name: 'mode', value: 'host', checked: c.mode === 'host' }), el('span', { text: 'Host a session' })));
-
-  const codeMsg = el('div', { id: 'code-msg' });
-  let checkTimer;
-  const checkCode = () => {
-    clearTimeout(checkTimer);
-    checkTimer = setTimeout(async () => {
-      const val = $('#f-invite').value.trim();
-      if (!val) { codeMsg.className = ''; codeMsg.textContent = ''; return; }
-      try {
-        const r = await api('/api/check-invite', { invite: val });
-        codeMsg.className = r.ok ? 'code-ok' : 'code-bad';
-        codeMsg.textContent = r.ok ? `✓ Code looks right (host ${r.host}${r.port !== 34500 ? ', port ' + r.port : ''})` : r.error.charAt(0).toUpperCase() + r.error.slice(1);
-      } catch (_) { /* ignore */ }
-    }, 350);
-  };
-  const joinBox = el('div', { id: 'join-box' },
-    field('Join code', el('input', { type: 'text', id: 'f-invite', class: 'mono code-input', value: c.invite || '', placeholder: 'e.g. KQM4-XPA9-FDRW-T3HX',
-      autocomplete: 'off', spellcheck: 'false', oninput: checkCode }), 'the code the host texted you (a full xchaos:// link works too)'),
-    codeMsg);
-  setTimeout(checkCode, 0);
-  const hostBox = el('div', { id: 'host-box' },
-    el('div', { class: 'three' },
-      field('Host UDP port', el('input', { type: 'number', id: 'f-hport', min: 1024, max: 65535, value: c.host.port }), 'forward this on your router'),
-      field('Max players', el('input', { type: 'number', id: 'f-max', min: 2, max: 16, value: c.host.max_players })),
-      el('div')),
-    check('f-upnp', 'Open the port on my router automatically (recommended)', c.host.auto_port_map,
-      'Uses UPnP / NAT-PMP, like an Xbox does. Opens only this one UDP port, only while you\'re hosting, and removes it when you stop.'),
-    field('Public address', el('div', { class: 'inline' },
-      el('input', { type: 'text', id: 'f-public', placeholder: 'your public IP or a dynamic-DNS name', value: c.host.public_addr || '' }),
-      el('button', { type: 'button', class: 'btn small', text: 'Detect', title: 'Asks api.ipify.org for your public IP', onclick: async () => {
-        const r = await act('/api/detect-ip', null);
-        if (r) { $('#f-public').value = r.ip; toast('Detected ' + r.ip + ' (via api.ipify.org)'); }
-      } })), 'optional when automatic router setup works; goes into your join code'),
-    el('p', { class: 'hint', text: c.host.code ? 'Your join code is on the Host tab.' : 'Your join code is created the first time you Start.' }));
-
-  const form = el('form', { class: 'settings', onsubmit: e => e.preventDefault() },
-    el('fieldset', null, el('legend', { text: 'Player' }),
-      field('Gamertag', el('input', { type: 'text', id: 'f-tag', maxlength: 20, value: c.gamertag || '', placeholder: 'e.g. ShadowOps', required: true }), 'shown to everyone in the session')),
-    el('fieldset', null, el('legend', { text: 'Session' }), modeSeg, joinBox, hostBox),
-    el('fieldset', null, el('legend', { text: 'Network' }),
+  const form = el('form', { class: 'settings', onsubmit: e => e.preventDefault(), oninput: updateSaveButton, onchange: updateSaveButton },
+    el('fieldset', { 'data-page': 's-player' },
+      field('Gamertag', el('input', { type: 'text', id: 'f-tag', maxlength: 20, value: c.gamertag || '', placeholder: 'e.g. ShadowOps', required: true }))),
+    el('fieldset', { 'data-page': 's-room' },
+      el('p', { class: 'muted', text: 'Used when you create a room.' }),
+      el('div', { class: 'three' },
+        field('Room UDP port', el('input', { type: 'number', id: 'f-hport', min: 1024, max: 65535, value: c.host.port }), 'forward this on your router'),
+        field('Max players', el('input', { type: 'number', id: 'f-max', min: 2, max: 16, value: c.host.max_players })),
+        // Same defaults as app.DefaultConfig (proto.DefaultPort, 8 players).
+        el('div', { class: 'field-btn' }, el('button', { type: 'button', class: 'btn small', text: 'Reset to defaults', disabled: S.app.demo,
+          title: 'Room UDP port 34500, max players 8', onclick: () => {
+            $('#f-hport').value = 34500;
+            $('#f-max').value = 8;
+            updateSaveButton();
+          } }))),
+      check('f-upnp', 'Open the port on my router automatically (recommended)', c.host.auto_port_map,
+        'Uses UPnP / NAT-PMP, like an Xbox does. Opens only this one UDP port, only while your room is open, and removes it when you press Stop.'),
+      field('Public address', el('div', { class: 'inline' },
+        el('input', { type: 'text', id: 'f-public', placeholder: 'your public IP or a dynamic-DNS name', value: c.host.public_addr || '' }),
+        el('button', { type: 'button', class: 'btn small', text: 'Detect', disabled: S.app.demo, title: 'Asks api.ipify.org for your public IP', onclick: async () => {
+          const r = await act('/api/detect-ip', null);
+          if (r) { $('#f-public').value = r.ip; toast('Detected ' + r.ip + ' (via api.ipify.org)'); updateSaveButton(); }
+        } })), 'optional when automatic router setup works; goes into your join code')),
+    el('fieldset', { 'data-page': 's-network' },
       field('Network adapter', adapterSel, 'the wired adapter your Xbox is on'),
       el('div', { class: 'two' },
         field('Client UDP port', el('input', { type: 'number', id: 'f-cport', min: 0, max: 65535, value: c.client_port || 0 }), '0 = automatic; set & forward it for better direct connections'),
         field('Console port', el('input', { type: 'number', id: 'f-uiport', min: 1024, max: 65535, value: c.ui_port }), 'this page (127.0.0.1 only); takes effect next launch')),
       check('f-auto', 'Detect my Xbox automatically', c.auto_detect, 'Finds the console from its System Link broadcasts.'),
       field('Xbox MAC address(es)', el('input', { type: 'text', id: 'f-macs', value: (c.xbox_macs || []).join(', '), placeholder: 'optional, e.g. 00:50:f2:12:34:56' }), 'Settings › Network › Advanced on the Xbox')),
-    el('details', null, el('summary', { text: 'Advanced & security' }),
-      el('fieldset', { style: 'margin-top:10px' },
-        check('f-relay', 'Relay only (hide my IP address from other players)', c.relay_only, 'All your traffic goes through the host. Adds latency.'),
+    el('fieldset', { 'data-page': 's-advanced' },
+        check('f-relay', 'Relay only (hide my IP address from other players)', c.relay_only, 'All your traffic goes through the room owner\'s PC. Adds latency.'),
         check('f-tcp', 'Allow TCP on the System Link port', c.allow_tcp, 'Some games use it. Only ever delivered to your Xbox.'),
         check('f-arp', 'Allow ARP (less safe)', c.allow_arp, 'Only for games that need it. Lets other players\' consoles send address-resolution packets onto your LAN.'),
         field('Extra UDP/TCP ports', el('input', { type: 'text', id: 'f-ports', value: (c.extra_ports || []).join(', '), placeholder: 'none' }), 'only if a specific game needs more than 3074'),
         check('f-autostart', 'Start the client automatically when xChaos opens', c.auto_start),
-        field('Admin key', el('input', { type: 'text', id: 'f-admin', value: c.admin_key || '', placeholder: 'only for a standalone xchaos server' }), 'lets you kick/lock on a server you run elsewhere'))),
-    el('fieldset', null, el('legend', { text: 'App' }), el('div', { class: 'row', style: 'margin-top:4px' },
+        field('Admin key', el('input', { type: 'text', id: 'f-admin', value: c.admin_key || '', placeholder: 'only for a standalone xchaos server' }), 'lets you kick/lock on a server you run elsewhere')),
+    el('fieldset', { 'data-page': 's-app' }, el('div', { class: 'row', style: 'margin-top:4px' },
       el('button', { type: 'button', class: 'btn', text: 'Reset to defaults…', disabled: S.app.demo, onclick: confirmReset }),
       S.app.can_uninstall ? el('button', { type: 'button', class: 'btn danger', text: 'Uninstall xChaos…', onclick: confirmUninstall }) : '',
       el('button', { type: 'button', class: 'btn danger', text: 'Quit xChaos', onclick: async () => {
@@ -689,21 +886,24 @@ async function renderSettings() {
         document.body.replaceChildren(el('main', { class: 'locked-box', style: 'margin:15vh auto' }, el('h1', { text: 'xChaos has quit' }), el('p', { text: 'You can close this tab. Open the xChaos app to start it again.' })));
       } }))),
     el('div', { class: 'form-actions' },
-      el('button', { type: 'button', class: 'btn primary', text: 'Save', onclick: () => saveSettings(false) }),
-      el('button', { type: 'button', class: 'btn', text: 'Save & restart client', onclick: () => saveSettings(true) }),
+      el('button', { type: 'button', class: 'btn', id: 'f-save', text: 'Save', disabled: true, onclick: saveSettings }),
       el('span', { class: 'form-msg', id: 'form-msg' })));
-  const syncMode = () => {
-    const host = form.querySelector('input[name=mode]:checked').value === 'host';
-    joinBox.hidden = host;
-    hostBox.hidden = !host;
-  };
-  form.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', syncMode));
   if (S.app.demo) form.querySelectorAll('input,select,textarea').forEach(n => (n.disabled = true));
   const saved = S.app.config_path
     ? el('p', { class: 'muted small', text: `Your gamertag and settings are saved on this computer (${S.app.config_path}) and load automatically every time xChaos starts.` })
     : null;
   main.replaceChildren(S.app.demo ? el('p', { class: 'demo-banner', text: 'Settings are read-only in demo mode.' }) : '', form, saved || '');
-  syncMode();
+  showSettingsPage();
+}
+
+// The Settings form holds every page; show the one that's open. Save
+// covers all of them, so it's hidden only on App, which has nothing to save.
+function showSettingsPage() {
+  const form = $('#main form.settings');
+  if (!form) return;
+  form.querySelectorAll('fieldset[data-page]').forEach(f => (f.hidden = f.dataset.page !== tab));
+  form.querySelector('.form-actions').hidden = tab === 's-app';
+  updateSaveButton(); // the client may have started or stopped
 }
 
 function confirmUninstall() {
@@ -723,9 +923,9 @@ function confirmReset() {
   const close = () => { dlg.close(); dlg.remove(); };
   dlg.append(
     el('h3', { text: 'Reset settings to defaults?' }),
-    el('p', { text: 'Your network adapter, ports, Xbox MAC addresses and the Advanced & security options go back to their original values. This can\'t be undone.' }),
+    el('p', { text: 'Your network adapter, ports, room options, Xbox MAC addresses and the Advanced options go back to their original values. This can\'t be undone.' }),
     el('label', { class: 'check' }, keep, el('span', null, 'Keep my gamertag and join codes',
-      el('div', { class: 'hint', text: 'Recommended. Unticking also clears your gamertag, the join code you joined with, and your host join code. The code your friends have will stop working.' }))),
+      el('div', { class: 'hint', text: 'Recommended. Unticking also clears your gamertag, the join code you joined with, and your room\'s join code. The code your friends have will stop working.' }))),
     el('div', { class: 'row modal-actions' }, el('span', { class: 'spacer' }),
       el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: close }),
       el('button', { type: 'button', class: 'btn danger-solid', text: 'Reset settings', onclick: async () => {
@@ -750,13 +950,16 @@ function numList(s) {
   return s.split(/[\s,]+/).filter(Boolean).map(x => parseInt(x, 10)).filter(x => x > 0 && x < 65536);
 }
 
-async function saveSettings(restart) {
+// Settings the client reads when it starts. The rest (console port, start
+// automatically) only matter the next time xChaos opens.
+const NEEDS_RESTART = ['gamertag', 'interface', 'client_port', 'auto_detect', 'xbox_macs', 'relay_only', 'allow_tcp', 'allow_arp', 'extra_ports', 'admin_key'];
+
+// The settings as the form has them now.
+function formConfig() {
   const v = id => $(id).value.trim();
   const b = id => $(id).checked;
-  const cfg = Object.assign({}, S.config, {
+  return Object.assign({}, S.config, {
     gamertag: v('#f-tag'),
-    mode: $('input[name=mode]:checked').value,
-    invite: v('#f-invite'),
     interface: $('#f-iface').value,
     client_port: parseInt(v('#f-cport') || '0', 10),
     ui_port: parseInt(v('#f-uiport') || '0', 10),
@@ -775,31 +978,82 @@ async function saveSettings(restart) {
       auto_port_map: b('#f-upnp'),
     }),
   });
+}
+
+// Which settings the form changes. A setting that was never set comes back
+// as null or missing; the form has an empty list or blank text for it.
+// Those are the same thing.
+// The room options sit under "host" in the config, and are listed as
+// host.port and so on.
+const ROOM_KEYS = ['host.port', 'host.max_players', 'host.public_addr', 'host.auto_port_map'];
+const SETTINGS_KEYS = [...NEEDS_RESTART, 'ui_port', 'auto_start', ...ROOM_KEYS];
+function changedSettings(cfg) {
+  const norm = x => JSON.stringify(x == null || x === '' || (Array.isArray(x) && !x.length) ? null : x);
+  const get = (o, k) => k.split('.').reduce((x, p) => (x == null ? x : x[p]), o);
+  return SETTINGS_KEYS.filter(k => norm(get(S.config, k)) !== norm(get(cfg, k)));
+}
+
+// Whether saving the form should also restart the client: only while it's
+// running, and only for a change the client reads when it starts.
+function saveRestarts(cfg) {
+  // The room options are read when your room opens, so they need a restart
+  // only while you own the room.
+  return !!(S.running && changedSettings(cfg).some(k => NEEDS_RESTART.includes(k) || (ROOM_KEYS.includes(k) && S.config.mode === 'host')));
+}
+
+// One button: "Save", or "Save & restart" once the edits need a restart.
+// The label says so before you press it, since a restart drops you from
+// the match for a moment.
+function updateSaveButton() {
+  const btn = $('#f-save');
+  if (!btn) return;
+  const cfg = formConfig();
+  const restart = saveRestarts(cfg);
+  // Nothing to save: a plain, inactive button instead of a green one.
+  const dirty = changedSettings(cfg).length > 0;
+  btn.disabled = !dirty || S.app.demo;
+  btn.classList.toggle('primary', dirty);
+  btn.textContent = restart ? 'Save & restart' : 'Save';
+  btn.title = restart ? 'These changes take effect when the client restarts. You drop out of the match for a few seconds.' : '';
+}
+
+async function saveSettings() {
+  const cfg = formConfig();
   const msg = $('#form-msg');
   msg.className = 'form-msg';
   if (!cfg.gamertag) { msg.textContent = 'Enter a gamertag.'; msg.className = 'form-msg err'; return; }
+  const restart = saveRestarts(cfg);
+  const portMoved = S.config.ui_port !== cfg.ui_port;
   try {
-    const r = await api('/api/config', cfg);
-    msg.textContent = 'Saved.';
-    if (restart) {
-      await api(S.running ? '/api/restart' : '/api/start');
-      msg.textContent = 'Saved and started.';
-    } else if (r.restart_needed) {
-      msg.textContent = 'Saved. Restart the client to apply.';
-    }
+    await api('/api/config', cfg);
+    S.config = cfg; // so the button goes back to "Save" straight away
+    if (restart) await api('/api/restart');
+    msg.textContent = (restart ? 'Saved and restarted.' : 'Saved.') +
+      (portMoved ? ' The new console port is used the next time xChaos opens.' : '');
     ifaceCache = null;
   } catch (e) {
     msg.textContent = e.message;
     msg.className = 'form-msg err';
   }
+  updateSaveButton();
 }
 
 // ---------- wire up ----------
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]');
-  if (b) setTab(b.dataset.tab);
+  if (!b) return;
+  setTab(b.dataset.tab);
+  showMenu(false);
 });
-$('#btn-start').addEventListener('click', () => act('/api/start', null).then(r => { if (!r && S && !S.config.gamertag) setTab('settings'); }));
+$('#subtabs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-sub]');
+  if (b) setTab(b.dataset.sub);
+});
+$('#btn-start').addEventListener('click', () => act('/api/start', null).then(r => {
+  if (r || !S) return;
+  if (!S.config.gamertag) setTab('s-player');
+  else if (S.config.mode !== 'host' && !S.config.invite) setTab('room');
+}));
 $('#btn-restart').addEventListener('click', () => act('/api/restart', null, 'Restarting…'));
 $('#btn-stop').addEventListener('click', () => act('/api/stop', null, 'Stopped'));
 
@@ -810,10 +1064,46 @@ function showFacts(open) {
 }
 $('#btn-info').addEventListener('click', e => {
   e.stopPropagation();
+  showMenu(false);
   showFacts(!$('#main-header').classList.contains('facts-open'));
 });
 document.addEventListener('click', e => { if (!e.target.closest('#facts')) showFacts(false); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') showFacts(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { showFacts(false); showMenu(false); } });
+
+// Menu button (narrow windows): opens the tabs as a drawer under the header.
+function showMenu(open) {
+  $('#tabs').classList.toggle('open', open);
+  $('#btn-menu').setAttribute('aria-expanded', String(open));
+}
+$('#btn-menu').addEventListener('click', e => {
+  e.stopPropagation();
+  showFacts(false);
+  showMenu(!$('#tabs').classList.contains('open'));
+});
+// A tap outside the open drawer only closes it (it doesn't also press what
+// was under the dimmed page), except in the header, whose buttons work.
+document.addEventListener('click', e => {
+  if (!$('#tabs').classList.contains('open') || e.target.closest('#tabs, #btn-menu')) return;
+  showMenu(false);
+  if (!e.target.closest('#main-header')) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+// The tabs go into the menu only when they don't fit in one row: measure
+// the row (laid out normally for a moment, never painted that way).
+const narrow = matchMedia('(max-width: 760px)');
+function fitTabs() {
+  const root = document.documentElement, t = $('#tabs');
+  const was = root.classList.contains('tabs-collapsed');
+  root.classList.remove('tabs-collapsed');
+  const over = narrow.matches && t.scrollWidth > t.clientWidth + 1;
+  root.classList.toggle('tabs-collapsed', over);
+  if (!over) showMenu(false);
+  if (was !== over) edgeFade(t, 'fade');
+}
+narrow.addEventListener('change', fitTabs);
+window.addEventListener('resize', fitTabs);
+fitTabs();
+// The drawer opens right under the header, whose height varies.
+new ResizeObserver(() => document.documentElement.style.setProperty('--hdr-h', $('#main-header').offsetHeight + 'px')).observe($('#main-header'));
 
 // Tabs scroll sideways when they don't fit: fade the cut-off edge, and let a
 // mouse wheel scroll them too.
@@ -828,7 +1118,7 @@ tabsEl.addEventListener('wheel', e => {
 (async function init() {
   try {
     S = await (await fetch('/api/state')).json();
-    if (!S.config.gamertag) tab = 'settings';
+    if (!S.config.gamertag) tab = 's-player';
     setTab(tab);
   } catch (_) { /* stream will retry */ }
   connect();

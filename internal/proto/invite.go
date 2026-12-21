@@ -88,7 +88,7 @@ func ParseInvite(s string) (Invite, error) {
 	var inv Invite
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return inv, errors.New("enter the join code the host sent you")
+		return inv, errors.New("enter the join code the room owner sent you")
 	}
 	if LooksLikeJoinCode(s) {
 		return ParseJoinCode(s)

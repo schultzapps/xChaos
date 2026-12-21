@@ -378,7 +378,7 @@ func (e *upnpError) Error() string {
 	msg := fmt.Sprintf("router refused the port forward (UPnP error %d %s)", e.Code, e.Desc)
 	switch e.Code {
 	case 718:
-		msg += ": another device already uses this port. Pick a different host port in Settings"
+		msg += ": another device already uses this port. Pick a different room port in Settings"
 	case 606, 401:
 		msg += ": UPnP changes are turned off in the router's settings"
 	}

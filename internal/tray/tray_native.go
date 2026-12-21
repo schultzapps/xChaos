@@ -57,9 +57,9 @@ func onReady(o Options) {
 	systray.AddSeparator()
 	open := systray.AddMenuItem("Open xChaos Console", "Show the console in your browser")
 	systray.AddSeparator()
-	start := systray.AddMenuItem("Start", "Connect to the session in your settings")
+	start := systray.AddMenuItem("Start", "Open or join the room in your settings")
 	restart := systray.AddMenuItem("Restart", "Stop and start again with the current settings")
-	stop := systray.AddMenuItem("Stop", "Disconnect from the session")
+	stop := systray.AddMenuItem("Stop", "Leave the room")
 	systray.AddSeparator()
 	quitItem := systray.AddMenuItem("Quit xChaos", "Stop the client and close xChaos")
 

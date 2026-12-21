@@ -39,28 +39,47 @@ var bots = []bot{
 
 const youDist = 8
 
-// Config is the in-memory settings the demo app starts with.
-func Config() app.Config {
+// hostBot is the bot that hosts when the demo runs in join mode.
+const hostBot = "Ghost"
+
+// Config is the in-memory settings the demo app starts with: hosting, or
+// with join, joining hostBot's session with the code it "texted" you.
+func Config(join bool) app.Config {
 	c := app.DefaultConfig()
 	c.Gamertag = "You"
-	c.Mode = "host"
-	c.Host.PublicAddr = "203.0.113.7"
 	k, _ := proto.NewJoinKey()
+	if join {
+		c.Mode = "join"
+		c.Invite, _ = proto.JoinCode(net.IPv4(198, 51, 100, 14), proto.DefaultPort, k)
+		return c
+	}
+	c.Mode = "host"
 	c.Host.Code = k.String()
-	c.Host.PublicAddr = ""
 	return c
 }
 
 // Start is an app.Starter that builds the simulated session.
 func Start(a *app.App, cfg app.Config) (*app.Session, error) {
-	secret, _, err := cfg.Host.Secret()
-	if err != nil {
+	join := cfg.Mode == "join"
+	var secret []byte
+	var err error
+	if join {
+		var inv proto.Invite
+		if inv, err = proto.ParseInvite(cfg.Invite); err != nil {
+			return nil, err
+		}
+		secret = inv.Secret
+	} else if secret, _, err = cfg.Host.Secret(); err != nil {
 		return nil, err
 	}
-	var youPort atomic.Int32
+	var hostPort atomic.Int32 // whoever runs the server: you, or hostBot
+	logf := func(sev, msg string) { a.Logf(sev, "[host] "+msg) }
+	if join {
+		logf = nil // the host's log is on their PC, not yours
+	}
 	srv, err := server.New(server.Config{Listen: "127.0.0.1:0", Secret: secret, MaxPlayers: cfg.Host.MaxPlayers,
-		Logf:   func(sev, msg string) { a.Logf(sev, "[host] "+msg) },
-		IsHost: func(u *net.UDPAddr) bool { return u.Port == int(youPort.Load()) }})
+		Logf:   logf,
+		IsHost: func(u *net.UDPAddr) bool { return u.Port == int(hostPort.Load()) }})
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +87,14 @@ func Start(a *app.App, cfg app.Config) (*app.Session, error) {
 	inv := proto.Invite{Host: "127.0.0.1", Port: srv.Addr().Port, Secret: secret}
 
 	var mu sync.Mutex
-	dist := map[int]float64{srv.Addr().Port: youDist} // server sits with "You"
+	dist := map[int]float64{srv.Addr().Port: youDist} // server sits with its host
+	if join {
+		for _, b := range bots {
+			if b.name == hostBot {
+				dist[srv.Addr().Port] = b.dist
+			}
+		}
+	}
 	names := map[int]string{}
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	netem := func(me string, myDist float64) func(*net.UDPAddr) (time.Duration, bool) {
@@ -119,11 +145,17 @@ func Start(a *app.App, cfg app.Config) (*app.Session, error) {
 		srv.Close()
 		return nil, err
 	}
-	youPort.Store(int32(you.LocalPort()))
+	if !join {
+		hostPort.Store(int32(you.LocalPort()))
+	}
 	mu.Lock()
 	dist[you.LocalPort()], names[you.LocalPort()] = youDist, "You"
 	mu.Unlock()
-	you.Log("info", "Demo: hosting a simulated session with 4 other players")
+	if join {
+		you.Log("info", "Demo: joined "+hostBot+"'s simulated room with 3 other players")
+	} else {
+		you.Log("info", "Demo: created a simulated room with 4 other players")
+	}
 
 	var engines []*client.Engine
 	var echo *client.Engine
@@ -144,6 +176,9 @@ func Start(a *app.App, cfg app.Config) (*app.Session, error) {
 		}
 		if err := e.Start(); err != nil {
 			continue
+		}
+		if join && b.name == hostBot {
+			hostPort.Store(int32(e.LocalPort()))
 		}
 		mu.Lock()
 		dist[e.LocalPort()], names[e.LocalPort()] = b.dist, b.name
@@ -189,9 +224,11 @@ func Start(a *app.App, cfg app.Config) (*app.Session, error) {
 		}
 	}()
 
-	// Pretend the router accepted automatic port setup.
-	a.SimulateReach(app.Reach{State: "ok", Method: "UPnP", External: "203.0.113.7", NAT: "public",
-		ExtPort: cfg.Host.Port, LocalIP: "192.168.1.20", RouterIP: "192.168.1.1"})
+	// Pretend the router accepted automatic port setup (only hosts ask).
+	if !join {
+		a.SimulateReach(app.Reach{State: "ok", Method: "UPnP", External: "203.0.113.7", NAT: "public",
+			ExtPort: cfg.Host.Port, LocalIP: "192.168.1.20", RouterIP: "192.168.1.1"})
+	}
 
 	cleanup := func() {
 		a.SimulateReach(app.Reach{})
@@ -199,6 +236,14 @@ func Start(a *app.App, cfg app.Config) (*app.Session, error) {
 		for _, e := range engines {
 			e.Stop()
 		}
+		if join {
+			srv.Close() // the app only closes the server of a session you host
+		}
+	}
+	if join {
+		// The server is hostBot's: the app must not see it, or the console
+		// would treat you as the host.
+		return &app.Session{Engine: you, Cleanup: cleanup}, nil
 	}
 	return &app.Session{Engine: you, Server: srv, Cleanup: cleanup}, nil
 }

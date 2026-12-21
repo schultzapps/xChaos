@@ -212,9 +212,9 @@ func TestEndToEnd(t *testing.T) {
 	// Lock: new joins refused.
 	srv.SetLocked(true)
 	dan := startPlayer(t, srv, secret, "Dan", 4, nil)
-	waitFor(t, "locked session refuses", 8*time.Second, func() bool {
+	waitFor(t, "locked room refuses", 8*time.Second, func() bool {
 		s := dan.e.Snapshot(false)
-		return s.State == StateRejected && s.Message == "The host has locked this session"
+		return s.State == StateRejected && s.Message == "The room owner has locked this room"
 	})
 }
 

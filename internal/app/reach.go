@@ -71,7 +71,7 @@ func (a *App) startPortMap(port int, auto bool) func() {
 		}
 		if err != nil {
 			a.setReach(Reach{State: "failed", Err: err.Error(), LocalIP: local, RouterIP: router})
-			a.Logf("warn", "Automatic router setup didn't work: "+err.Error()+". The Host tab has a step-by-step guide to do it by hand.")
+			a.Logf("warn", "Automatic router setup didn't work: "+err.Error()+". The Room tab has a step-by-step guide to do it by hand.")
 			return
 		}
 		r := Reach{State: "ok", Method: m.Method, External: m.External, NAT: portmap.Classify(m.External),
@@ -80,7 +80,7 @@ func (a *App) startPortMap(port int, auto bool) func() {
 		a.Logf("info", fmt.Sprintf("Router opened UDP port %d for xChaos automatically (%s).", m.ExtPort, m.Method))
 		switch r.NAT {
 		case "cgnat":
-			a.Logf("warn", "Your internet provider shares one internet address between customers (CGNAT), so friends probably can't reach you as host.")
+			a.Logf("warn", "Your internet provider shares one internet address between customers (CGNAT), so friends probably can't reach a room you create.")
 		case "double-nat":
 			a.Logf("warn", "Your router is behind another router, so friends probably can't reach you until the other router forwards the port too.")
 		}
@@ -114,7 +114,7 @@ func (a *App) startPortMap(port int, auto bool) func() {
 func (a *App) RetryPortMap() error {
 	s := a.session()
 	if s == nil || s.Server == nil {
-		return fmt.Errorf("start hosting first")
+		return fmt.Errorf("start your room first")
 	}
 	c := a.Config()
 	if s.Cleanup != nil {

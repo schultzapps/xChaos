@@ -3,7 +3,7 @@
 Play Xbox **System Link** games with friends over the internet, as if every console were plugged into the same switch. Built for a small group (4–8 players) playing games like *Splinter Cell: Chaos Theory* on original Xbox and Xbox Series X|S (backward compatibility).
 
 - **Mac (Apple Silicon) and Windows** players play together (64-bit Windows 7 or newer).
-- **No server to rent.** One player hosts from their PC; everyone else types in a short join code.
+- **No server to rent.** One player creates a room on their PC; everyone else types in a short join code.
 - **Full troubleshooting console.** Every player's ping to every other player, Xbox IP conflicts, Wi-Fi warnings, packet loss, a live packet trace, and plain-English fixes.
 - **Locked down.** Only System Link traffic to and from Xboxes crosses the tunnel, and everything is encrypted. See [SECURITY.md](SECURITY.md).
 
@@ -15,7 +15,7 @@ Each player runs xChaos on a PC wired to the same router or switch as their Xbox
 Xbox ── router ── PC (xChaos)  ⇄  internet  ⇄  PC (xChaos) ── router ── Xbox
 ```
 
-Players connect to each other directly when their routers allow it, and through the host's PC when they don't. xChaos picks the path automatically and shows which one each pair uses.
+Players connect to each other directly when their routers allow it, and through the room owner's PC when they don't. xChaos picks the path automatically and shows which one each pair uses.
 
 ## Install
 
@@ -39,27 +39,27 @@ Open xChaos. Its console opens in your web browser.
 
 Closing the browser doesn't stop xChaos: it keeps running, with an **xChaos icon (an X with a ring)** in the Mac menu bar at the top right of the screen, or in the Windows notification area next to the clock. Its menu has **Open xChaos Console**, **Start**, **Restart**, **Stop** and **Quit xChaos**, and shows whether you're connected. On Windows, a left click on the icon opens the console. Windows 11 may tuck new icons under the **^** arrow; drag it onto the taskbar to keep it in view. Opening the app again also brings the console back.
 
-1. **Settings:** enter your **gamertag**. Everyone in the session sees it.
+1. **Settings:** enter your **gamertag**. Everyone in the room sees it.
 2. **Wire up:** plug your PC and your Xbox into the same router or switch with Ethernet. Wi-Fi on the PC side almost never works for System Link.
-3. **Host or join:**
-   - **Hosting:** choose *Host a session* and press **Start**. The **Host** tab shows your **join code**, e.g. `KQM4-XPA9-FDRW-T3HX`. Text it to your friends. xChaos asks your router to open the hosting port automatically, which works on most home routers. If yours refuses, the Host tab links to a step-by-step guide that fills in your own numbers.
-   - **Joining:** choose *Join a session*, type the code the host sent you, and press **Start**. Upper/lower case and dashes don't matter, and typos are caught right away.
+3. **Create or join a room:**
+   - **Creating:** open the **Room** tab, choose *Create a room*, press **Save**, then **Start**. You're the **room owner**, and the **Room** tab shows your **join code**, e.g. `KQM4-XPA9-FDRW-T3HX`. Text it to your friends. xChaos asks your router to open the room's port automatically, which works on most home routers. If yours refuses, the Room tab links to a step-by-step guide that fills in your own numbers.
+   - **Joining:** open the **Room** tab, choose *Join a room*, type the code the room owner sent you, press **Save**, then **Start**. Upper/lower case and dashes don't matter, and typos are caught right away.
 4. **Play:** on each Xbox, open the game's System Link menu. Everyone's games should appear.
 
 Your settings, including your gamertag and codes, are saved on your computer and load automatically every launch. **Settings → Reset to defaults** puts them back.
 
 ### Several Xboxes in one house
 
-One xChaos client handles up to 8 Xboxes, so a whole house can play on one PC or Mac. Plug every console into the same router or switch as the computer running xChaos. Each one is detected when it opens System Link, and they all appear in your row of the player list. Your own consoles talk to each other directly over your home network, as usual, and only traffic to other players goes through xChaos. Each Xbox needs its own IP address, which your router normally hands out automatically. More than 4 Xboxes per house needs the host to run xChaos 0.1.2 or later.
+One xChaos client handles up to 8 Xboxes, so a whole house can play on one PC or Mac. Plug every console into the same router or switch as the computer running xChaos. Each one is detected when it opens System Link, and they all appear in your row of the player list. Your own consoles talk to each other directly over your home network, as usual, and only traffic to other players goes through xChaos. Each Xbox needs its own IP address, which your router normally hands out automatically. More than 4 Xboxes per house needs the room owner to run xChaos 0.1.2 or later.
 
-### Who should host?
+### Room owner vs. game host
 
-Two different "hosts" are involved, and only one affects gameplay:
+These are two different roles, and only one affects gameplay:
 
-- **The xChaos host** (whoever shares the join code) just introduces players to each other. Once players are connected directly, their game traffic doesn't pass through the xChaos host at all. It only does if a pair is shown as *Relayed*.
+- **The room owner** (whoever created the xChaos room and shares the join code) just introduces players to each other. Once players are connected directly, their game traffic doesn't pass through the room owner's PC at all. It only does if a pair is shown as *Relayed*.
 - **The game host** (whoever creates the match on their Xbox) is the one with host advantage, exactly as on original Xbox Live and in XLink Kai. That console plays with zero lag, and everyone else plays at their ping to it. xChaos can't remove that; it's how the game works.
 
-The **Overview** tab helps you pick: under the ping grid, **Who should host the match?** ranks players by how far their farthest opponent would be. The top player is the fairest game host. If anyone is *Relayed*, it also helps if the xChaos host and the game host are the same person.
+The **Overview** tab's **Ping** page helps you pick: under the grid, **Best host** ranks players by how far their farthest opponent would be. The top player is the fairest game host. If anyone is *Relayed*, it also helps if the room owner and the game host are the same person.
 
 ### Uninstalling
 
@@ -70,14 +70,14 @@ Your settings (gamertag, join codes) are kept, so reinstalling brings them back.
 
 ## Troubleshooting
 
-Start with the **Overview** tab. Problems appear at the top with a suggested fix. Common ones:
+Start with the **Overview** tab. Its **Alerts** page lists each problem with a suggested fix; the counts on the page button tell you when there's something to read. Common ones:
 
 | Symptom | Likely cause |
 |---|---|
 | "IP address conflict" | Two players' Xboxes have the same LAN IP (e.g. both 192.168.1.101). One of you changes it: a DHCP reservation on your router, or a manual IP on the Xbox. |
 | Xbox "not detected" | The Xbox isn't on the same wired network as the PC, or the game's System Link screen isn't open yet. Or enter the Xbox's MAC in Settings. |
-| Friend stuck on "Connecting…" | The hosting port isn't open. Host tab → **Step-by-step setup guide**. |
-| "CGNAT" warning on the Host tab | The host's internet provider shares addresses, so nobody can connect in. Let someone else host. |
+| Friend stuck on "Connecting…" | The room's port isn't open. Room tab → **Step-by-step setup guide**. |
+| "CGNAT" warning on the Room tab | The room owner's internet provider shares addresses, so nobody can connect in. Let someone else create the room. |
 | High ping / loss between two players | Shown in the ping grid. Wi-Fi, a busy connection, or a relayed path. |
 | Windows Security says xChaos is a trojan (e.g. *Bearfoos.A!ml*) | A false alarm. A name ending in **!ml** means Defender's machine-learning model guessed; it's common for small programs that aren't code-signed. Only download xChaos from this repository's Releases page, and check that the file's SHA-256 matches the one shown there. Then update to the newest xChaos, or in **Windows Security → Virus & threat protection → Protection history**, choose the xChaos entry → **Actions → Allow**. |
 
@@ -87,7 +87,7 @@ To explore the console without consoles or friends, run `xchaos demo` from a ter
 
 ## Run your own always-on server (optional)
 
-Instead of a player hosting, you can run the session server on a VPS or a Raspberry Pi. Releases don't include a Linux build, so build one with `scripts/build.sh` (see below), which makes `dist/xchaos-server-linux-x64` and `-arm64`:
+Instead of a player creating the room, you can run the room server on a VPS or a Raspberry Pi. Releases don't include a Linux build, so build one with `scripts/build.sh` (see below), which makes `dist/xchaos-server-linux-x64` and `-arm64`:
 
 ```
 xchaos server --public 203.0.113.10 --code-file code.txt

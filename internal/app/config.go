@@ -98,13 +98,13 @@ func (c *Config) Validate() error {
 		name string
 		v    int
 		zero bool
-	}{{"Client UDP port", c.ClientPort, true}, {"Console port", c.UIPort, false}, {"Host UDP port", c.Host.Port, false}} {
+	}{{"Client UDP port", c.ClientPort, true}, {"Console port", c.UIPort, false}, {"Room UDP port", c.Host.Port, false}} {
 		if (p.v == 0 && !p.zero) || (p.v != 0 && (p.v < 1024 || p.v > 65535)) {
 			return fmt.Errorf("%s must be between 1024 and 65535", p.name)
 		}
 	}
 	if c.ClientPort != 0 && c.Mode == "host" && c.ClientPort == c.Host.Port {
-		return errors.New("Client UDP port and Host UDP port must differ")
+		return errors.New("Client UDP port and Room UDP port must differ")
 	}
 	var macs []string
 	for _, s := range c.XboxMACs {
@@ -129,11 +129,11 @@ func (c *Config) Validate() error {
 	}
 	c.Host.PublicAddr = strings.TrimSpace(c.Host.PublicAddr)
 	if strings.ContainsAny(c.Host.PublicAddr, " /\\") {
-		return errors.New("public address should be just an IP or host name")
+		return errors.New("public address should be just an IP or domain name")
 	}
 	if c.Host.Code != "" {
 		if _, _, err := c.Host.Secret(); err != nil {
-			return fmt.Errorf("host invite code: %v", err)
+			return fmt.Errorf("room join code: %v", err)
 		}
 	}
 	return nil

@@ -172,7 +172,7 @@ func (s *Server) Close() {
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
 		for _, c := range s.clients {
-			s.sendLocked(c, proto.TKicked, mustJSON(proto.Kicked{Reason: "The host stopped the server"}))
+			s.sendLocked(c, proto.TKicked, mustJSON(proto.Kicked{Reason: "The room owner closed the room"}))
 		}
 		s.mu.Unlock()
 		close(s.done)
@@ -211,9 +211,9 @@ func (s *Server) SetLocked(v bool) {
 		s.locked = v
 		s.dirty = true
 		if v {
-			s.cfg.Logf("info", "Session locked: no new players can join")
+			s.cfg.Logf("info", "Room locked: no new players can join")
 		} else {
-			s.cfg.Logf("info", "Session unlocked")
+			s.cfg.Logf("info", "Room unlocked")
 		}
 	}
 }
@@ -227,10 +227,10 @@ func (s *Server) Kick(id uint16, reason string) error {
 		return errors.New("no such player")
 	}
 	if reason == "" {
-		reason = "Removed by the host"
+		reason = "Removed by the room owner"
 	}
 	s.sendLocked(c, proto.TKicked, mustJSON(proto.Kicked{Reason: reason}))
-	s.removeLocked(c, "kicked by host")
+	s.removeLocked(c, "kicked by the room owner")
 	return nil
 }
 
@@ -505,11 +505,11 @@ func (s *Server) handleHelloLocked(b []byte, addr *net.UDPAddr) {
 		return
 	}
 	if s.locked {
-		reject("The host has locked this session")
+		reject("The room owner has locked this room")
 		return
 	}
 	if len(s.clients) >= s.cfg.MaxPlayers {
-		reject(fmt.Sprintf("Session is full (%d players)", s.cfg.MaxPlayers))
+		reject(fmt.Sprintf("The room is full (%d players)", s.cfg.MaxPlayers))
 		return
 	}
 	id, ok := s.allocIDLocked()
@@ -627,7 +627,7 @@ func (s *Server) dispatchLocked(c *client, typ byte, msg []byte) {
 				s.dirty = true
 			case "kick":
 				if t := s.clients[a.ID]; t != nil && t != c {
-					s.sendLocked(t, proto.TKicked, mustJSON(proto.Kicked{Reason: "Removed by the host"}))
+					s.sendLocked(t, proto.TKicked, mustJSON(proto.Kicked{Reason: "Removed by the room owner"}))
 					s.removeLocked(t, "kicked by "+c.name)
 				} else {
 					res = proto.AdminResult{Error: "no such player"}

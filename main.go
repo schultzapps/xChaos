@@ -2,6 +2,7 @@
 //
 //	xchaos                 open the app (console in your browser)
 //	xchaos demo            explore the console with simulated players
+//	xchaos demo --join     the same, joining Ghost's room instead of creating one
 //	xchaos server [flags]  run a standalone session server (e.g. on a VPS)
 //	xchaos version
 package main
@@ -71,6 +72,7 @@ const usage = `xChaos ` + proto.AppVersion + ` — Xbox System Link over the int
 
   xchaos                 open the app (console opens in your browser)
   xchaos demo            explore the console with simulated players
+  xchaos demo --join     the same, joining Ghost's room instead of creating one
   xchaos server [flags]  run a standalone session server (e.g. on a VPS)
   xchaos version
 
@@ -93,13 +95,14 @@ func runApp(args []string, demoMode bool) {
 	cfgFlag := fs.String("config", "", "settings file to use (default: your user settings folder)")
 	portable := fs.Bool("portable", false, "Windows: run from here instead of installing")
 	justInstalled := fs.Bool("installed", false, "") // set by the installer for the first run
+	demoJoin := fs.Bool("join", false, "demo: join a simulated player's room instead of creating one")
 	fs.Parse(args)
 
 	var a *app.App
 	var sessPath string
 	port := *uiPort
 	if demoMode {
-		cfg := demo.Config()
+		cfg := demo.Config(*demoJoin)
 		a = app.New(app.Options{Config: &cfg, Starter: demo.Start, Demo: true})
 		if port == 0 {
 			port = app.DefaultUIPort + 9

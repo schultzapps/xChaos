@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"xchaos/internal/capture"
 	"xchaos/internal/client"
@@ -64,14 +63,16 @@ type Status struct {
 	ServerLoss float64 `json:"server_loss"`
 	PublicAddr string  `json:"public_addr"`
 	LocalPort  int     `json:"local_port"`
-	Uptime     float64 `json:"uptime"`
-	Players    int     `json:"players"`
-	MaxPlayers int     `json:"max_players"`
-	Locked     bool    `json:"locked"`
-	MyID       uint16  `json:"my_id"`
-	Gamertag   string  `json:"gamertag"`
-	IsHost     bool    `json:"is_host"`
-	CanAdmin   bool    `json:"can_admin"`
+	// ConnectedFor is the time since the client last connected to the room
+	// (a reconnect starts it again), in seconds.
+	ConnectedFor float64 `json:"connected_for"`
+	Players      int     `json:"players"`
+	MaxPlayers   int     `json:"max_players"`
+	Locked       bool    `json:"locked"`
+	MyID         uint16  `json:"my_id"`
+	Gamertag     string  `json:"gamertag"`
+	IsHost       bool    `json:"is_host"`
+	CanAdmin     bool    `json:"can_admin"`
 }
 
 // PlayerRow is one line of the player list.
@@ -149,7 +150,7 @@ func (a *App) View(withTrace bool) (v View) {
 	v.JoinCode, v.CodeWhy = a.JoinCode()
 	v.Config.AdminKey = maskSecret(v.Config.AdminKey)
 	a.mu.Lock()
-	sess, lastErr, started := a.sess, a.lastErr, a.started
+	sess, lastErr := a.sess, a.lastErr
 	appEvents := append([]client.Event(nil), a.events...)
 	busy := a.busy
 	a.mu.Unlock()
@@ -169,7 +170,7 @@ func (a *App) View(withTrace bool) (v View) {
 	v.Running = true
 	s := sess.Engine.Snapshot(withTrace)
 	v.Status = Status{State: s.State, Message: s.Message, Mode: cfg.Mode, Server: s.Server, ServerRTT: s.ServerRTT,
-		ServerLoss: s.ServerLoss, PublicAddr: s.PublicAddr, LocalPort: s.LocalPort, Uptime: time.Since(started).Seconds(),
+		ServerLoss: s.ServerLoss, PublicAddr: s.PublicAddr, LocalPort: s.LocalPort, ConnectedFor: s.ConnectedS,
 		Players: len(s.Peers) + 1, MaxPlayers: s.MaxPlayers, Locked: s.Locked, MyID: s.MyID, Gamertag: s.Name,
 		IsHost: sess.Server != nil, CanAdmin: sess.Server != nil || cfg.AdminKey != ""}
 	if s.State != client.StateConnected {
@@ -237,29 +238,29 @@ func hostAlerts(s *client.Snapshot, cfg Config, r Reach, inf *server.Info, code,
 	if !reached {
 		switch {
 		case r.NAT == "cgnat":
-			add("error", "cgnat", "Friends probably can't connect to you as host",
+			add("error", "cgnat", "Friends probably can't connect to your room",
 				"Your internet provider shares one internet address ("+r.External+") between several customers (this is called CGNAT), so connections from outside can't reach your PC.",
-				"Easiest: let a friend host instead. Otherwise, ask your provider for a public IP address.")
+				"Easiest: let a friend create the room instead. Otherwise, ask your provider for a public IP address.")
 		case r.NAT == "double-nat":
 			add("warn", "double-nat", "There's a second router between you and the internet",
 				"Your router's internet side has the address "+r.External+", which belongs to another router or modem, so the port has to be opened on that one too.",
-				"Open the setup guide on the Host tab: it shows how to handle two routers.")
+				"Open the setup guide on the Room tab: it shows how to handle two routers.")
 		case r.State == "failed":
 			add("warn", "portmap-failed", "Your router didn't open the port automatically",
-				r.Err, "Follow the step-by-step guide on the Host tab (about 5 minutes), or let a friend with an easier router host.")
+				r.Err, "Follow the step-by-step guide on the Room tab (about 5 minutes), or let a friend with an easier router create the room.")
 		}
 	}
 	if len(s.Peers) == 0 && s.ConnectedS > 60 {
 		add("info", "waiting", "Waiting for players to join",
 			"Nobody has joined yet.",
-			"Text your join code to your friends. If they're stuck on \"Connecting…\", open the setup guide on the Host tab.")
+			"Text your join code to your friends. If they're stuck on \"Connecting…\", open the setup guide on the Room tab.")
 	}
 	if inf != nil {
 		switch n := inf.BadJoinsRecent; {
 		case n >= 20:
 			add("error", "guessing", "Someone may be guessing your join code",
 				fmt.Sprintf("%d join attempts with a wrong code in the last 10 minutes.", n),
-				"Lock the session once everyone has joined, or press New join code on the Host tab and text the new one to your friends.")
+				"Lock the room on Overview › Players once everyone has joined, or press New join code on the Room tab and text the new one to your friends.")
 		case n >= 3:
 			add("info", "bad-joins", fmt.Sprintf("%d join attempts with a wrong code", n),
 				"Probably a friend mistyped the join code.", "Ask them to check it against your text.")
@@ -292,7 +293,7 @@ func (a *App) stoppedAlerts(cfg Config) []Alert {
 	}
 	if cfg.Mode == "join" && cfg.Invite == "" {
 		al = append(al, Alert{Sev: "info", Code: "no-invite", Title: "Enter a join code to join",
-			Detail: "Ask the host to text you their join code and type it in Settings, or switch to Host a session."})
+			Detail: "Ask the room owner to text you their join code and type it on the Room tab, or choose Create a room there."})
 	}
 	return al
 }
@@ -491,13 +492,13 @@ func buildAlerts(s *client.Snapshot, rows []PlayerRow, hosting bool, cfg Config)
 	switch s.State {
 	case client.StateRejected:
 		add("error", "rejected", "The server refused to let you join", s.Message,
-			"Check the join code with the host. If they made a new one, type the new code in Settings and Restart.")
+			"Check the join code with the room owner. If they made a new one, type the new code on the Room tab and press Save & rejoin.")
 	case client.StateKicked:
-		add("error", "kicked", "You were removed from the session", s.Message, "Ask the host, then press Start to rejoin.")
+		add("error", "kicked", "You were removed from the room", s.Message, "Ask the room owner, then press Start to rejoin.")
 	case client.StateJoining, client.StateReconnecting:
 		if s.Message != "" && strings.Contains(s.Message, "No answer") {
-			add("error", "no-server", "Can't reach the host", s.Message,
-				"Make sure the host has pressed Start in Host mode, that UDP port "+portOf(s.Server)+
+			add("error", "no-server", "Can't reach the room", s.Message,
+				"Make sure the room owner has pressed Start with Create a room chosen, that UDP port "+portOf(s.Server)+
 					" is forwarded on their router to their PC, and that their join code is current (it changes if their internet address changes).")
 		}
 	}
@@ -593,7 +594,7 @@ func buildAlerts(s *client.Snapshot, rows []PlayerRow, hosting bool, cfg Config)
 			add("error", "link-down", "No connection to "+p.Name, "Neither direct nor relayed pings are getting through.",
 				"Check that "+p.Name+" is still running xChaos; a firewall on either PC may be blocking xChaos.")
 		case "relay":
-			add("info", "relayed", p.Name+": relayed through the host",
+			add("info", "relayed", p.Name+": relayed through the room owner",
 				fmt.Sprintf("A direct connection couldn't be made (strict NAT or firewall). Relay latency: %.0f ms.", p.RelayRTT),
 				"Usually fine. For a direct path, allow xChaos through your firewall, or set a fixed Client UDP port in Settings and forward it on your router.")
 		}
@@ -612,7 +613,7 @@ func buildAlerts(s *client.Snapshot, rows []PlayerRow, hosting bool, cfg Config)
 		if p.DropSpoof > 0 {
 			add("error", "spoof", fmt.Sprintf("Blocked %d spoofed %s from %s", p.DropSpoof, plural(p.DropSpoof, "frame"), p.Name),
 				"Frames claimed to come from a device that isn't "+p.Name+"'s Xbox (last: "+p.LastDrop+"). xChaos blocked them; nothing reached your network.",
-				"Could be two players with the same console MAC, or a problem on "+p.Name+"'s PC. If it keeps happening, the host can kick them and make a new join code.")
+				"Could be two players with the same console MAC, or a problem on "+p.Name+"'s PC. If it keeps happening, the room owner can kick them and make a new join code.")
 		} else if p.DropPolicy > 20 {
 			add("info", "policy", fmt.Sprintf("Filtered %d non-System-Link frames from %s", p.DropPolicy, p.Name),
 				"Last reason: "+p.LastDrop+". These were not allowed onto your network.", "")

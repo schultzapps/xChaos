@@ -34,7 +34,7 @@ xChaos joins several home networks into one virtual LAN. The goal is that this c
 - The server limits join attempts per address and answers failed attempts with a tiny reply, so it can't be used to amplify attacks.
 - The host's console warns when wrong-code attempts pile up.
 - Online guessing of a join code is hopeless. Offline guessing needs a captured join packet plus years of GPU time. If that worries you, share the full link instead.
-- Hosts can **lock** the session once everyone is in, **kick** players, and make a **new join code** at any time (connected players stay connected).
+- Room owners can **lock** the room once everyone is in, **kick** players, and make a **new join code** at any time (connected players stay connected).
 
 **Router setup (UPnP / NAT-PMP)** is only used while hosting, and only:
 - for the one hosting UDP port, pointed at this PC
@@ -59,8 +59,8 @@ There's no telemetry, no account, and no auto-update.
 
 ## Known limits
 
-- **Anyone with the join code can join** while the session is unlocked. Share it privately and lock the session once everyone's in.
-- **Players see each other's internet IP address** (needed for direct connections). **Relay only** in Settings hides yours from other players, but the host always sees it.
+- **Anyone with the join code can join** while the room is unlocked. Share it privately and lock the room once everyone's in.
+- **Players see each other's internet IP address** (needed for direct connections). **Relay only** in Settings hides yours from other players, but the room owner always sees it.
 - **Your Xbox still receives System Link traffic from other players' Xboxes.** That's the point, but a bug in a game's network code could in theory be exploited by a malicious player. Play with people you trust.
 - **Mac packet capture:** *Grant capture access* lets members of the macOS "admin" group capture network traffic until the next restart. Wireshark's ChmodBPF does the same permanently.
 - **Windows** relies on the Npcap driver, which you install from npcap.com.

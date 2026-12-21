@@ -43,7 +43,6 @@ type App struct {
 	starter  Starter
 	demo     bool
 	sess     *Session
-	started  time.Time
 	lastErr  string
 	busy     bool
 	events   []client.Event
@@ -202,7 +201,7 @@ func (a *App) Start() error {
 		go a.Logf("error", "Could not start: "+err.Error())
 		return err
 	}
-	a.sess, a.started, a.lastErr = sess, time.Now(), ""
+	a.sess, a.lastErr = sess, ""
 	return nil
 }
 
@@ -258,7 +257,7 @@ func (a *App) Brief() Brief {
 		}
 		b.Text = fmt.Sprintf("Connected · %d %s", n, word)
 		if mode == "host" {
-			b.Text = fmt.Sprintf("Hosting · %d %s", n, word)
+			b.Text = fmt.Sprintf("Your room · %d %s", n, word)
 		}
 	case client.StateReconnecting:
 		b.Text = "Reconnecting…"
@@ -365,7 +364,7 @@ func (a *App) HostAction(action string, id uint16) error {
 	if s.Server != nil {
 		switch action {
 		case "kick":
-			return s.Server.Kick(id, "Removed by the host")
+			return s.Server.Kick(id, "Removed by the room owner")
 		case "lock":
 			s.Server.SetLocked(true)
 		case "unlock":
@@ -376,7 +375,7 @@ func (a *App) HostAction(action string, id uint16) error {
 		return nil
 	}
 	if a.Config().AdminKey == "" {
-		return errors.New("you are not the host")
+		return errors.New("you are not the room owner")
 	}
 	s.Engine.Admin(action, id)
 	return nil
@@ -443,13 +442,13 @@ func (a *App) JoinCode() (code, why string) {
 	}
 	_, k, err := c.Host.Secret()
 	if err != nil || k == nil {
-		return "", "Your invite code is from an older version. Press \"New join code\" on the Host tab."
+		return "", "Your invite code is from an older version. Press \"New join code\" on the Room tab."
 	}
 	host, port := a.publicAddr()
 	ip := net.ParseIP(host).To4()
 	switch {
 	case host == "":
-		return "", "xChaos doesn't know your internet address yet. Press Detect in Settings › Host, or turn on automatic router setup."
+		return "", "xChaos doesn't know your internet address yet. Press Detect in Settings › Room, or turn on automatic router setup there."
 	case ip == nil:
 		return "", "Join codes need an IP address, and your public address is a name (" + host + "). Share the full link instead."
 	}
@@ -507,7 +506,7 @@ func realStart(a *App, cfg Config) (*Session, error) {
 		inv = proto.Invite{Host: "127.0.0.1", Port: cfg.Host.Port, Secret: secret}
 	} else {
 		if cfg.Invite == "" {
-			return nil, errors.New("enter the host's join code in Settings first (or choose Host a session)")
+			return nil, errors.New("enter the room owner's join code on the Room tab first (or choose Create a room there)")
 		}
 		var err error
 		inv, err = proto.ParseInvite(cfg.Invite)
@@ -579,7 +578,7 @@ func realStart(a *App, cfg Config) (*Session, error) {
 	}
 	sess := &Session{Engine: eng, Server: srv}
 	if srv != nil {
-		eng.Log("info", fmt.Sprintf("Hosting on UDP port %d.", cfg.Host.Port))
+		eng.Log("info", fmt.Sprintf("Room open on UDP port %d.", cfg.Host.Port))
 		sess.Cleanup = a.startPortMap(cfg.Host.Port, cfg.Host.AutoPortMap)
 	}
 	return sess, nil
