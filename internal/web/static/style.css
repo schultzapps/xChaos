@@ -228,7 +228,9 @@ h3 { font-size: 14px; margin: 0 0 8px; }
 /* ---------- tables ----------
    Wide ones scroll sideways inside their box, with the first column kept
    in view and the right edge faded while there's more to see. */
-.tablewrap { overflow-x: auto; border-radius: var(--r-lg); background: var(--panel); overscroll-behavior-x: contain; }
+.tablewrap { overflow-x: auto; border-radius: var(--r-lg); background: var(--panel); overscroll-behavior-x: contain;
+  scrollbar-width: none; } /* still scrolls sideways; the faded right edge shows there's more */
+.tablewrap::-webkit-scrollbar { display: none; }
 .tablewrap.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), rgba(0,0,0,.2)); mask-image: linear-gradient(to right, #000 calc(100% - 36px), rgba(0,0,0,.2)); }
 .sticky1 tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); box-shadow: inset -1px 0 0 var(--line); }
 .sticky1 thead tr > :first-child { background: var(--panel-2); z-index: 2; }

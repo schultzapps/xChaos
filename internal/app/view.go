@@ -250,11 +250,6 @@ func hostAlerts(s *client.Snapshot, cfg Config, r Reach, inf *server.Info, code,
 				r.Err, "Follow the step-by-step guide on the Room tab (about 5 minutes), or let a friend with an easier router create the room.")
 		}
 	}
-	if len(s.Peers) == 0 && s.ConnectedS > 60 {
-		add("info", "waiting", "Waiting for players to join",
-			"Nobody has joined yet.",
-			"Text your join code to your friends. If they're stuck on \"Connecting…\", open the setup guide on the Room tab.")
-	}
 	if inf != nil {
 		switch n := inf.BadJoinsRecent; {
 		case n >= 20:
