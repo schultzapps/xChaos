@@ -30,19 +30,20 @@ jobs:
           fi
       - name: Test
         run: go test ./...
-      - name: Install Go 1.20.14 for the Windows 7/8 builds
-        run: |
-          go install golang.org/dl/go1.20.14@latest
-          "$(go env GOPATH)/bin/go1.20.14" download
       - name: Build
-        run: GO_LEGACY="$(go env GOPATH)/bin/go1.20.14" scripts/build.sh
+        run: scripts/build.sh
+      # Only what players download: Windows (x64) and Mac (Apple Silicon).
+      # GitHub shows each file's SHA-256 on the release page. Other builds
+      # (Windows ARM, Linux server) can be made with scripts/build.sh.
       - name: Create draft release (or add the files to one made on GitHub)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          files="dist/xChaos-windows-x64.exe dist/xChaos-mac-arm64.zip"
+          ls -l $files
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release upload "$GITHUB_REF_NAME" $files --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* \
+            gh release create "$GITHUB_REF_NAME" $files \
               --draft --generate-notes --title "xChaos $GITHUB_REF_NAME"
           fi

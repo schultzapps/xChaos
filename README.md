@@ -2,7 +2,7 @@
 
 Play Xbox **System Link** games with friends over the internet, as if every console were plugged into the same switch. Built for a small group (4–8 players) playing games like *Splinter Cell: Chaos Theory* on original Xbox and Xbox Series X|S (backward compatibility).
 
-- **Mac (Apple Silicon) and Windows** players play together. Windows 10/11, plus separate builds for Windows 7/8.
+- **Mac (Apple Silicon) and Windows** players play together (Windows 10 or 11, 64-bit).
 - **No server to rent.** One player hosts from their PC; everyone else types in a short join code.
 - **Full troubleshooting console.** Every player's ping to every other player, Xbox IP conflicts, Wi-Fi warnings, packet loss, a live packet trace, and plain-English fixes.
 - **Locked down.** Only System Link traffic to and from Xboxes crosses the tunnel, and everything is encrypted. See [SECURITY.md](SECURITY.md).
@@ -24,8 +24,7 @@ Download the right file from the [Releases](../../releases) page:
 | You have | Download |
 |---|---|
 | Mac with Apple Silicon (M1 or newer), macOS 12+ | `xChaos-mac-arm64.zip` |
-| Windows 10 or 11 | `xChaos-windows-x64.exe` (or `-arm64` on ARM laptops) |
-| Windows 7, 8 or 8.1 | `xChaos-windows7-x64.exe` (`-x86` for 32-bit Windows) |
+| Windows 10 or 11 (64-bit) | `xChaos-windows-x64.exe` |
 
 **Windows:** open the downloaded .exe. The first time, Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** (xChaos isn't code-signed). xChaos then installs itself for your Windows user, with no administrator rights needed: it adds **xChaos** to the Start menu and starts from there, so you can delete the downloaded file. To update, just open a newer download: it replaces the installed copy and keeps your settings. (To run it without installing, start it with `--portable`.)
 
@@ -63,7 +62,7 @@ The **Overview** tab helps you pick: under the ping grid, **Who should host the 
 
 ### Uninstalling
 
-- **Windows:** open **Settings → Apps → Installed apps** (on Windows 7/8: **Control Panel → Programs and Features**), find **xChaos** and choose **Uninstall**. Or, in the xChaos console, go to **Settings → Uninstall xChaos…**. Both close xChaos and remove the program and its Start menu shortcut.
+- **Windows:** open **Settings → Apps → Installed apps**, find **xChaos** and choose **Uninstall**. Or, in the xChaos console, go to **Settings → Uninstall xChaos…**. Both close xChaos and remove the program and its Start menu shortcut.
 - **Mac:** quit xChaos (menu-bar icon → **Quit xChaos**) and drag it from Applications to the Trash.
 
 Your settings (gamertag, join codes) are kept, so reinstalling brings them back. To remove them too, delete the `xChaos` folder in `%APPDATA%` on Windows, or `~/Library/Application Support/xChaos` on a Mac.
@@ -86,7 +85,7 @@ To explore the console without consoles or friends, run `xchaos demo` from a ter
 
 ## Run your own always-on server (optional)
 
-Instead of a player hosting, you can run the session server on a VPS or a Raspberry Pi:
+Instead of a player hosting, you can run the session server on a VPS or a Raspberry Pi. Releases don't include a Linux build, so build one with `scripts/build.sh` (see below), which makes `dist/xchaos-server-linux-x64` and `-arm64`:
 
 ```
 xchaos server --public 203.0.113.10 --code-file code.txt
@@ -102,10 +101,10 @@ Needs Go (any recent version). There are no third-party dependencies.
 go test ./...
 go run . demo
 scripts/build.sh                                     # everything into dist/
-GO_LEGACY=~/go/bin/go1.20.14 scripts/build.sh        # plus the Windows 7/8 builds
+GO_LEGACY=~/go/bin/go1.20.14 scripts/build.sh        # plus unofficial Windows 7/8 builds
 ```
 
-The Windows 7/8 builds must be made with **Go 1.20.x**, the last Go version that supports them, so the code avoids newer language features. CI checks this. Tag a version (e.g. `v0.1.0`, matching `AppVersion` in `internal/proto/messages.go`) and GitHub Actions builds everything into a draft release.
+`scripts/build.sh` also makes Linux server and Windows ARM builds; Windows 7/8 builds need **Go 1.20.x**, the last Go version that supports them, so the code avoids newer language features (CI checks this). Releases ship only `xChaos-windows-x64.exe` and `xChaos-mac-arm64.zip`. To release, create a GitHub release with a tag like `v0.1.3` matching `AppVersion` in `internal/proto/messages.go`; GitHub Actions builds both files and attaches them.
 
 | Folder | What's there |
 |---|---|
