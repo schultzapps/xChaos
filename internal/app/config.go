@@ -29,6 +29,17 @@ type Config struct {
 	AutoStart  bool       `json:"auto_start"`
 	AdminKey   string     `json:"admin_key,omitempty"`
 	Host       HostConfig `json:"host"`
+	// Phone keeps the console open to a phone on the home network across
+	// launches (Settings › Phone), with the same link each time.
+	Phone PhoneConfig `json:"phone"`
+}
+
+// PhoneConfig remembers the phone console: on or off, and its key and
+// port, so a phone's saved link keeps working after a restart.
+type PhoneConfig struct {
+	On   bool   `json:"on"`
+	Key  string `json:"key,omitempty"`
+	Port int    `json:"port,omitempty"`
 }
 
 // HostConfig configures hosting a session from this PC.

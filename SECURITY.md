@@ -50,12 +50,26 @@ You can turn it off in Settings and forward the port by hand instead.
 - A strict Content-Security-Policy is set, framing is refused, and nothing is loaded from the internet.
 - Gamertags and everything else other players send are shown as plain text, never as HTML.
 
+**Pasting a join code from your phone** (Overview › Room › *Paste the code from my phone*) opens a second, tiny page that your phone reaches over your home Wi-Fi:
+- It's off until you press the button, and closes after one join, after 10 minutes, when you press Close, or when you leave Overview › Room.
+- It listens only on your PC's private home-network address (192.168.x.x, 10.x.x.x, 172.16–31.x.x) and refuses to start on a public one.
+- It can only accept a join code: it can't reach your settings, kick players or anything else in the console.
+- The QR code carries a fresh random key, needed for every request; 20 wrong keys close the page. The same `Host` check, headers and Content-Security-Policy apply as on the console.
+- It uses plain http, so the join code crosses your Wi-Fi unencrypted. That's fine on your own home network; don't use it on shared or public Wi-Fi.
+
+**Using the console from your phone** (Settings › Phone) serves the full console a second time, on your PC's private home-network address:
+- It's off until you turn it on. Then it stays on, with the same link, every time xChaos runs, until you press Turn off; turning it on again makes a new key, so old links stop working.
+- The phone gets its own random key (not the PC's), handed over by the QR code and kept as a cookie, the same way the PC's console signs in. Anyone with that link on your Wi-Fi can control xChaos, so treat it like a house key.
+- Uninstalling, installing drivers and turning phone access on or off only work on the PC.
+- It uses plain http on your home network: don't leave it on when your PC is on shared or public Wi-Fi.
+
 **What xChaos contacts:**
 - the session: the host, and the other players
 - your own router, while hosting with automatic setup on
 - `api.ipify.org`, only when you click **Detect** to look up your public IP
+- `api.github.com`, only when you click **Check for updates** in Settings › App, to read the latest release. Nothing is downloaded or installed: the console links you to the release page on GitHub.
 
-There's no telemetry, no account, and no auto-update.
+There's no telemetry, no account, and no automatic update check or auto-update.
 
 ## Known limits
 

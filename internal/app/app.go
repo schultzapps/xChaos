@@ -442,7 +442,7 @@ func (a *App) JoinCode() (code, why string) {
 	}
 	_, k, err := c.Host.Secret()
 	if err != nil || k == nil {
-		return "", "Your invite code is from an older version. Press \"New join code\" on the Room tab."
+		return "", "Your invite code is from an older version. Press \"New join code\" on Overview › Room."
 	}
 	host, port := a.publicAddr()
 	ip := net.ParseIP(host).To4()
@@ -506,7 +506,7 @@ func realStart(a *App, cfg Config) (*Session, error) {
 		inv = proto.Invite{Host: "127.0.0.1", Port: cfg.Host.Port, Secret: secret}
 	} else {
 		if cfg.Invite == "" {
-			return nil, errors.New("enter the room owner's join code on the Room tab first (or choose Create a room there)")
+			return nil, errors.New("enter the room owner's join code on Overview › Room first (or choose Create a room there)")
 		}
 		var err error
 		inv, err = proto.ParseInvite(cfg.Invite)

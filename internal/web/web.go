@@ -45,11 +45,13 @@ const cookieName = "xchaos_session"
 
 // Server is the console HTTP server.
 type Server struct {
-	app   *app.App
-	token string
-	port  int
-	ln    net.Listener
-	srv   *http.Server
+	app    *app.App
+	token  string
+	port   int
+	ln     net.Listener
+	srv    *http.Server
+	phone  phoneHandoff  // the QR-code page for phones (phone.go)
+	remote remoteConsole // the console on the home network (remote.go)
 }
 
 // Listen binds 127.0.0.1:port (0 = any free port).
@@ -83,7 +85,11 @@ func (s *Server) URL() string {
 func (s *Server) Serve() error { return s.srv.Serve(s.ln) }
 
 // Close stops the server.
-func (s *Server) Close() error { return s.srv.Close() }
+func (s *Server) Close() error {
+	s.stopPhone(nil)
+	s.stopRemote(false) // quitting keeps it on for next launch
+	return s.srv.Close()
+}
 
 func (s *Server) handler() http.Handler {
 	sub, _ := fs.Sub(staticFS, "static")
@@ -110,6 +116,7 @@ func (s *Server) handler() http.Handler {
 		"/api/host":          s.post(s.host),
 		"/api/new-code":      s.post(s.newCode),
 		"/api/detect-ip":     s.post(s.detectIP),
+		"/api/check-update":  s.post(s.checkUpdate),
 		"/api/portmap":       s.post(s.retryPortMap),
 		"/api/trace":         s.post(s.trace),
 		"/api/xbox/forget":   s.post(s.forgetXbox),
@@ -118,9 +125,21 @@ func (s *Server) handler() http.Handler {
 		"/api/uninstall":     s.post(s.uninstall),
 		"/api/installed-ok":  s.post(s.installedOK),
 		"/api/quit":          s.post(s.quit),
+		"/api/phone":         s.post(s.phoneAPI),
+		"/api/phone-state":   s.phoneState,
+		"/api/qr":            s.qrCode,
+		"/api/remote":        s.post(s.remoteAPI),
+		"/api/remote-state":  s.remoteState,
 	}
 	for path, h := range api {
-		mux.HandleFunc(path, s.authed(h))
+		path, h := path, h
+		mux.HandleFunc(path, s.authed(func(w http.ResponseWriter, r *http.Request) {
+			if remotePCOnly[path] && s.isRemote(r.Host) {
+				http.Error(w, "this can only be done on the PC", http.StatusForbidden)
+				return
+			}
+			h(w, r)
+		}))
 	}
 	return s.secure(mux)
 }
@@ -141,7 +160,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
-		if !allowed[r.Host] {
+		if !allowed[r.Host] && !s.isRemote(r.Host) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -151,7 +170,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 
 func (s *Server) tokenOK(r *http.Request) bool {
 	c, err := r.Cookie(cookieName)
-	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.token)) == 1
+	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.tokenFor(r.Host))) == 1
 }
 
 func (s *Server) authed(h http.HandlerFunc) http.HandlerFunc {
@@ -195,8 +214,8 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t := r.URL.Query().Get("t"); t != "" {
-		if subtle.ConstantTimeCompare([]byte(t), []byte(s.token)) == 1 {
-			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		if tok := s.tokenFor(r.Host); subtle.ConstantTimeCompare([]byte(t), []byte(tok)) == 1 {
+			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		}
 		http.Redirect(w, r, "/", http.StatusSeeOther) // drop the token from the address bar
 		return
@@ -286,6 +305,7 @@ func (s *Server) interfaces(w http.ResponseWriter, r *http.Request) {
 func (s *Server) diagnostics(w http.ResponseWriter, r *http.Request) {
 	v := s.app.View(true)
 	v.Config.Host.Code = "(hidden)"
+	v.Config.Phone.Key = ""
 	v.Config.Invite = redactInvite(v.Config.Invite)
 	v.Invite = redactInvite(v.Invite)
 	if v.JoinCode != "" {
@@ -337,6 +357,8 @@ func (s *Server) setConfig(w http.ResponseWriter, r *http.Request, body []byte) 
 		writeErr(w, err)
 		return
 	}
+	// Only Settings › Phone's own button turns the phone console on or off.
+	c.Phone = cur.Phone
 	// The masked admin key comes back unchanged.
 	if strings.Contains(c.AdminKey, "•") {
 		c.AdminKey = cur.AdminKey
@@ -434,6 +456,15 @@ func (s *Server) detectIP(w http.ResponseWriter, r *http.Request, _ []byte) {
 		return
 	}
 	writeJSON(w, map[string]string{"ip": ip})
+}
+
+func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request, _ []byte) {
+	info, err := app.CheckForUpdate()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, info)
 }
 
 func (s *Server) trace(w http.ResponseWriter, r *http.Request, body []byte) {

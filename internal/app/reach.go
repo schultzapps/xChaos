@@ -71,7 +71,7 @@ func (a *App) startPortMap(port int, auto bool) func() {
 		}
 		if err != nil {
 			a.setReach(Reach{State: "failed", Err: err.Error(), LocalIP: local, RouterIP: router})
-			a.Logf("warn", "Automatic router setup didn't work: "+err.Error()+". The Room tab has a step-by-step guide to do it by hand.")
+			a.Logf("warn", "Automatic router setup didn't work: "+err.Error()+". Overview › Room has a step-by-step guide to do it by hand.")
 			return
 		}
 		r := Reach{State: "ok", Method: m.Method, External: m.External, NAT: portmap.Classify(m.External),

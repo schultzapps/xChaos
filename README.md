@@ -42,9 +42,11 @@ Closing the browser doesn't stop xChaos: it keeps running, with an **xChaos icon
 1. **Settings:** enter your **gamertag**. Everyone in the room sees it.
 2. **Wire up:** plug your PC and your Xbox into the same router or switch with Ethernet. Wi-Fi on the PC side almost never works for System Link.
 3. **Create or join a room:**
-   - **Creating:** open the **Room** tab, choose *Create a room*, press **Save**, then **Start**. You're the **room owner**, and the **Room** tab shows your **join code**, e.g. `KQM4-XPA9-FDRW-T3HX`. Text it to your friends. xChaos asks your router to open the room's port automatically, which works on most home routers. If yours refuses, the Room tab links to a step-by-step guide that fills in your own numbers.
-   - **Joining:** open the **Room** tab, choose *Join a room*, type the code the room owner sent you, press **Save**, then **Start**. Upper/lower case and dashes don't matter, and typos are caught right away.
+   - **Creating:** open **Overview › Room**, choose *Create a room*, press **Save**, then **Start**. You're the **room owner**, and **Overview › Room** shows your **join code**, e.g. `KQM4-XPA9-FDRW-T3HX`. Text it to your friends, or scan the QR code next to it to get it onto your phone first. xChaos asks your router to open the room's port automatically, which works on most home routers. If yours refuses, Overview › Room links to a step-by-step guide that fills in your own numbers.
+   - **Joining:** open **Overview › Room**, choose *Join a room*, type the code the room owner sent you, press **Save**, then **Start**. Upper/lower case and dashes don't matter, and typos are caught right away. Got the code on your phone? Press **Paste the code from my phone**, scan the QR code, and paste it there: your PC joins without any retyping. The phone must be on the same Wi-Fi, and the first time, Windows may ask to let xChaos through the firewall (allow it on private networks).
 4. **Play:** on each Xbox, open the game's System Link menu. Everyone's games should appear.
+
+**From your phone:** Settings › Phone shows a QR code that opens the whole console on your phone over your home Wi-Fi. It stays on across launches until you turn it off.
 
 Your settings, including your gamertag and codes, are saved on your computer and load automatically every launch. **Settings → Reset to defaults** puts them back.
 
@@ -76,8 +78,8 @@ Start with the **Overview** tab. Its **Alerts** page lists each problem with a s
 |---|---|
 | "IP address conflict" | Two players' Xboxes have the same LAN IP (e.g. both 192.168.1.101). One of you changes it: a DHCP reservation on your router, or a manual IP on the Xbox. |
 | Xbox "not detected" | The Xbox isn't on the same wired network as the PC, or the game's System Link screen isn't open yet. Or enter the Xbox's MAC in Settings. |
-| Friend stuck on "Connecting…" | The room's port isn't open. Room tab → **Step-by-step setup guide**. |
-| "CGNAT" warning on the Room tab | The room owner's internet provider shares addresses, so nobody can connect in. Let someone else create the room. |
+| Friend stuck on "Connecting…" | The room's port isn't open. Overview › Room → **Step-by-step setup guide**. |
+| "CGNAT" warning on Overview › Room | The room owner's internet provider shares addresses, so nobody can connect in. Let someone else create the room. |
 | High ping / loss between two players | Shown in the ping grid. Wi-Fi, a busy connection, or a relayed path. |
 | Windows Security says xChaos is a trojan (e.g. *Bearfoos.A!ml*) | A false alarm. A name ending in **!ml** means Defender's machine-learning model guessed; it's common for small programs that aren't code-signed. Only download xChaos from this repository's Releases page, and check that the file's SHA-256 matches the one shown there. Then update to the newest xChaos, or in **Windows Security → Virus & threat protection → Protection history**, choose the xChaos entry → **Actions → Allow**. |
 

@@ -454,3 +454,20 @@ input.code-input::placeholder { text-transform: none; letter-spacing: normal; fo
 /* Room tab: Join a room / Create a room, above the card. */
 .seg.mode-seg { display: flex; width: max-content; margin-bottom: 14px; }
 #join-box > :first-child { margin-top: 0; }
+
+/* Room tab: hand the join code over from a phone (QR code). */
+.phone-box { margin-top: 12px; }
+.update-box { margin-bottom: 18px; }
+.update-box h3 { margin: 0 0 8px; }
+.update-result { margin-top: 10px; }
+.update-new { background: var(--field); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.update-new p { margin: 0 0 8px; }
+.update-notes { white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 0 0 10px; font: inherit; font-size: 12px; color: var(--muted); }
+.btn.phone-open { display: inline-flex; align-items: center; gap: 7px; }
+.qr-icon { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.phone-panel { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; background: var(--field); border-radius: var(--r-lg); padding: 14px; }
+.qr { width: 184px; height: 184px; border-radius: 10px; flex: none; shape-rendering: crispEdges; }
+.phone-text { flex: 1 1 220px; min-width: 0; }
+.phone-text p { margin: 6px 0 10px; }
+.code-qr { margin-top: 12px; }
+.qr-wait { background: #fff; opacity: .08; }

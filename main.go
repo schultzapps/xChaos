@@ -162,6 +162,7 @@ func runApp(args []string, demoMode bool) {
 		os.WriteFile(sessPath, b, 0o600)
 		defer os.Remove(sessPath)
 	}
+	ws.ResumeRemote() // Settings › Phone, if it was left on
 	go func() {
 		if err := ws.Serve(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			a.Logf("error", "console server: "+err.Error())

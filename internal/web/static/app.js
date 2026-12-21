@@ -265,23 +265,22 @@ window.addEventListener('resize', () => {
   document.querySelectorAll('.tablewrap').forEach(x => edgeFade(x, 'more'));
 });
 
-// Tabs that hold pages, shown in the bar under the tabs. A tab opens on the
-// page you last had open in it.
+// Tabs that hold pages, shown in the bar under the tabs. A tab always
+// opens on its home page (the first, unless it names another).
 const PAGES = {
-  overview: { label: 'Overview pages', pages: [['players', 'Players'], ['ping', 'Ping'], ['alerts', 'Alerts']] },
-  settings: { label: 'Settings pages', pages: [['s-player', 'Player'], ['s-room', 'Room'], ['s-network', 'Network'], ['s-advanced', 'Advanced'], ['s-app', 'App']] },
+  overview: { label: 'Overview pages', home: 'players', pages: [['room', 'Room'], ['players', 'Players'], ['ping', 'Ping'], ['alerts', 'Alerts']] },
+  settings: { label: 'Settings pages', pages: [['s-player', 'Player'], ['s-room', 'Room'], ['s-network', 'Network'], ['s-advanced', 'Advanced'], ['s-phone', 'Phone'], ['s-app', 'App']] },
   diag: { label: 'Diagnostics pages', pages: [['connections', 'Connections'], ['network', 'My Network'], ['log', 'Log'], ['packets', 'Packets']] },
 };
-const lastPage = { overview: 'players', settings: 's-player', diag: 'connections' };
 const onSettings = () => groupOf(tab) === 'settings';
 const groupOf = t => Object.keys(PAGES).find(g => PAGES[g].pages.some(([id]) => id === t));
 
 function setTab(t) {
-  if (PAGES[t]) t = lastPage[t];
+  if (PAGES[t]) t = PAGES[t].home || PAGES[t].pages[0][0]; // a tab always opens on its home page
   const prev = tab;
   tab = t;
+  if (prev === 'room' && t !== 'room') stopPhone();
   const group = groupOf(t);
-  if (group) lastPage[group] = t;
   const top = group || t;
   document.querySelectorAll('#tabs button').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === top);
@@ -605,6 +604,12 @@ function joinCodeSection() {
     jc ? el('div', { class: 'joincode-box' }, el('span', { class: 'joincode', text: jc }), el('span', { class: 'spacer' }),
         el('button', { type: 'button', class: 'btn', text: 'Copy', onclick: () => navigator.clipboard.writeText(jc).then(() => toast('Join code copied')) }))
       : el('div', { class: 'empty', text: S.join_code_why || 'Press Start to create your join code.' }),
+    // Scanning it puts the code on your phone, ready to text to friends.
+    jc ? el('div', { class: 'code-qr' },
+      el('div', { class: 'phone-panel' }, qrFor(jc),
+        el('div', { class: 'phone-text' },
+          el('b', { text: 'Scan with your phone\'s camera' }),
+          el('p', { text: 'Your phone shows the join code. Tap or long-press it to copy, then paste it into a text to your friends.' })))) : null,
     link ? el('details', { class: 'small' }, el('summary', { text: 'Full link (for pasting, or if you use a domain name)' }),
       el('div', { class: 'invite-box' }, el('span', { text: link }), el('span', { class: 'spacer' }),
         el('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Link copied')) }))) : null,
@@ -695,7 +700,8 @@ function buildRoomForm() {
   const joinBox = el('div', { id: 'join-box' },
     field('Join code', el('input', { type: 'text', id: 'f-invite', class: 'mono code-input', value: c.invite || '', placeholder: 'e.g. KQM4-XPA9-FDRW-T3HX',
       autocomplete: 'off', spellcheck: 'false', oninput: checkCode })),
-    codeMsg);
+    codeMsg,
+    phoneBox());
   setTimeout(checkCode, 0);
   const code = el('div', { class: 'code-slot' }); // your join code, refreshed by renderRoom
   const saveBtn = el('button', { type: 'button', class: 'btn', text: 'Save', disabled: true, onclick: saveRoom });
@@ -727,17 +733,93 @@ function buildRoomForm() {
   };
   form.addEventListener('input', sync);
   form.addEventListener('change', sync);
-  if (S.app.demo) form.querySelectorAll('input,select,textarea,button').forEach(n => (n.disabled = true));
+  // The phone QR code still works in the demo (the phone is told it can't join).
+  if (S.app.demo) form.querySelectorAll('input,select,textarea,button:not(.phone-box button)').forEach(n => (n.disabled = true));
   const node = el('div', null,
     S.app.demo ? el('p', { class: 'demo-banner', text: 'Room settings are read-only in demo mode.' }) : '',
     form, live);
   return { node, live, code, sync };
 }
 
-// roomLive is the refreshing part of the Room tab: for a room you own, the
+// roomLive is the refreshing part of Overview › Room: for a room you own, the
 // router checks. The players, with Kick and Lock, are on Overview › Players.
 function roomLive() {
   return el('div', null, S.config.mode === 'host' ? reachCard() : null);
+}
+
+// ---------- phone handoff ----------
+// "Paste from my phone": a QR code that opens a one-box page on the phone,
+// served by this PC over the home Wi-Fi (web/phone.go). The player pastes
+// the join code their friend texted, and this PC joins that room.
+let phonePoll = null;
+
+function phoneBox() {
+  const box = el('div', { class: 'phone-box' });
+  const closed = () => box.replaceChildren(
+    el('button', { type: 'button', class: 'btn small phone-open', onclick: open }, qrIcon(), 'Paste the code from my phone'));
+  async function open() {
+    let st;
+    try { st = await api('/api/phone', { on: true }); } catch (e) { toast(e.message, true); return; }
+    box.replaceChildren(el('div', { class: 'phone-panel' },
+      qrSvg(st.qr),
+      el('div', { class: 'phone-text' },
+        el('b', { text: 'Scan with your phone\'s camera' }),
+        el('p', { text: 'Then paste the join code from your messages, and this PC joins the room.' }),
+        el('p', { class: 'muted small', text: `Your phone must be on the same Wi-Fi as this PC. Page won't open? Allow xChaos through the firewall on private networks. It opens ${st.network}.` }),
+        el('button', { type: 'button', class: 'btn small', text: 'Close', onclick: () => { stopPhone(); closed(); } }))));
+    clearInterval(phonePoll);
+    phonePoll = setInterval(async () => {
+      let p;
+      try { p = await (await fetch('/api/phone-state')).json(); } catch (_) { return; }
+      if (p.done) {
+        stopPhone();
+        toast(p.done === 'joining' ? 'Got the code from your phone. Joining…' : 'Got the code from your phone, but ' + p.done.replace(/^saved, but /, ''), p.done !== 'joining');
+        // Rebuild the form around the code the phone saved.
+        try { S.config = (await (await fetch('/api/state')).json()).config; } catch (_) { /* next poll */ }
+        roomForm = null;
+        render();
+      } else if (!p.on) {
+        clearInterval(phonePoll);
+        box.replaceChildren(el('p', { class: 'muted small', text: 'The QR code expired. ' }), el('button', { type: 'button', class: 'btn small', text: 'Show a new one', onclick: open }));
+      }
+    }, 1500);
+  }
+  closed();
+  return box;
+}
+
+function stopPhone() {
+  if (phonePoll === null) return;
+  clearInterval(phonePoll);
+  phonePoll = null;
+  api('/api/phone', { on: false }).catch(() => {});
+}
+
+// A QR code for short text, fetched once per text and kept.
+const qrCache = new Map();
+function qrFor(text) {
+  if (qrCache.has(text)) return qrSvg(qrCache.get(text));
+  fetch('/api/qr?text=' + encodeURIComponent(text)).then(r => r.json()).then(j => {
+    if (j.qr) { qrCache.set(text, j.qr); render(); }
+  }).catch(() => {});
+  return el('div', { class: 'qr qr-wait' });
+}
+
+// A QR code from rows of "0"/"1", dark on white with the standard margin.
+function qrSvg(rows) {
+  const n = rows.length;
+  let d = '';
+  rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === '1') d += `M${x} ${y}h1v1h-1z`; });
+  const s = svg('svg', { viewBox: `-4 -4 ${n + 8} ${n + 8}`, class: 'qr', role: 'img', 'aria-label': 'QR code for your phone' });
+  s.append(svg('rect', { x: -4, y: -4, width: n + 8, height: n + 8, fill: '#fff' }), svg('path', { d, fill: '#000' }));
+  return s;
+}
+
+function qrIcon() {
+  const s = svg('svg', { viewBox: '0 0 24 24', class: 'qr-icon', 'aria-hidden': 'true' });
+  for (const [x, y] of [[3, 3], [14, 3], [3, 14]]) s.append(svg('rect', { x, y, width: 7, height: 7, rx: 1.5 }));
+  s.append(svg('path', { d: 'M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2' }));
+  return s;
 }
 
 // The room settings as the Room form has them now.
@@ -877,7 +959,8 @@ async function renderSettings() {
         field('Extra UDP/TCP ports', el('input', { type: 'text', id: 'f-ports', value: (c.extra_ports || []).join(', '), placeholder: 'none' }), 'only if a specific game needs more than 3074'),
         check('f-autostart', 'Start the client automatically when xChaos opens', c.auto_start),
         field('Admin key', el('input', { type: 'text', id: 'f-admin', value: c.admin_key || '', placeholder: 'only for a standalone xchaos server' }), 'lets you kick/lock on a server you run elsewhere')),
-    el('fieldset', { 'data-page': 's-app' }, el('div', { class: 'row', style: 'margin-top:4px' },
+    el('fieldset', { 'data-page': 's-phone' }, remoteBox()),
+    el('fieldset', { 'data-page': 's-app' }, updateBox(), el('div', { class: 'row', style: 'margin-top:4px' },
       el('button', { type: 'button', class: 'btn', text: 'Reset to defaults…', disabled: S.app.demo, onclick: confirmReset }),
       S.app.can_uninstall ? el('button', { type: 'button', class: 'btn danger', text: 'Uninstall xChaos…', onclick: confirmUninstall }) : '',
       el('button', { type: 'button', class: 'btn danger', text: 'Quit xChaos', onclick: async () => {
@@ -896,14 +979,94 @@ async function renderSettings() {
   showSettingsPage();
 }
 
+// ---------- app updates (GitHub releases) ----------
+const RELEASES_URL = 'https://github.com/schultzapps/xChaos/releases';
+let updateInfo = null; // the last check, kept while the console is open
+
+function extLink(href, text, cls) {
+  return el('a', { href, text, class: cls || '', target: '_blank', rel: 'noopener noreferrer' });
+}
+
+function updateBox() {
+  const box = el('div', { class: 'update-box' });
+  const result = el('div', { class: 'update-result' });
+  const btn = el('button', { type: 'button', class: 'btn small', text: 'Check for updates', title: 'Asks GitHub for the latest xChaos release',
+    onclick: async () => {
+      btn.disabled = true;
+      btn.textContent = 'Checking…';
+      const r = await act('/api/check-update', null);
+      btn.disabled = false;
+      btn.textContent = 'Check again';
+      if (r) { updateInfo = r; showUpdate(result); }
+    } });
+  if (updateInfo) btn.textContent = 'Check again';
+  box.append(
+    el('h3', { text: 'Version' }),
+    el('div', { class: 'row' },
+      el('span', null, 'You have xChaos ', el('strong', { text: S.app.version || '?' })),
+      btn,
+      extLink(RELEASES_URL, 'All releases', 'small')),
+    result);
+  if (updateInfo) showUpdate(result);
+  return box;
+}
+
+function showUpdate(result) {
+  const u = updateInfo;
+  const when = u.published ? new Date(u.published).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  const title = (u.name || 'xChaos ' + u.latest) + (when ? ' — released ' + when : '');
+  if (!u.newer) {
+    result.replaceChildren(el('p', { class: 'q-good small', text: `You're up to date. The latest release is ${u.latest}${when ? ' (' + when + ')' : ''}.` }));
+    return;
+  }
+  result.replaceChildren(el('div', { class: 'update-new' },
+    el('p', null, el('strong', { text: `xChaos ${u.latest} is available.` }), ' ', el('span', { class: 'muted small', text: title })),
+    u.notes ? el('pre', { class: 'update-notes', text: u.notes }) : null,
+    el('div', { class: 'row' },
+      extLink(u.url || RELEASES_URL, 'Download ' + u.latest + ' from GitHub', 'btn primary small'),
+      el('span', { class: 'muted small', text: (S.app.os || '').startsWith('darwin') ? 'Quit xChaos, then replace it in Applications with the new download. Your settings are kept.' : 'Open the new download: it replaces this copy and keeps your settings.' }))));
+}
+
 // The Settings form holds every page; show the one that's open. Save
 // covers all of them, so it's hidden only on App, which has nothing to save.
 function showSettingsPage() {
   const form = $('#main form.settings');
   if (!form) return;
   form.querySelectorAll('fieldset[data-page]').forEach(f => (f.hidden = f.dataset.page !== tab));
-  form.querySelector('.form-actions').hidden = tab === 's-app';
+  form.querySelector('.form-actions').hidden = tab === 's-app' || tab === 's-phone';
   updateSaveButton(); // the client may have started or stopped
+}
+
+// ---------- the console on your phone (web/remote.go) ----------
+const onPhone = !['127.0.0.1', 'localhost'].includes(location.hostname);
+
+function remoteBox() {
+  const box = el('div', { class: 'phone-box' });
+  if (onPhone) {
+    box.append(el('p', { class: 'muted', text: 'You\'re using xChaos from your phone. To turn this off, use Settings › Phone on the PC.' }));
+    return box;
+  }
+  const show = st => {
+    if (!st.on) {
+      box.replaceChildren(
+        el('p', { class: 'muted', text: 'Use this console from your phone on the same Wi-Fi: start, stop, kick, change settings, everything.' }),
+        el('button', { type: 'button', class: 'btn phone-open', onclick: async () => {
+          try { show(await api('/api/remote', { on: true })); } catch (e) { toast(e.message, true); }
+        } }, qrIcon(), 'Open on my phone'));
+      return;
+    }
+    box.replaceChildren(el('div', { class: 'phone-panel' }, qrSvg(st.qr),
+      el('div', { class: 'phone-text' },
+        el('b', { text: 'Scan with your phone\'s camera' }),
+        el('p', { text: 'Your phone opens this console and can control everything. It stays on, with the same link, every time xChaos runs, until you turn it off here. Bookmark it or add it to your home screen.' }),
+        el('p', { class: 'muted small', text: `Same Wi-Fi only. Page won't open? Allow xChaos through the firewall on private networks. It opens ${st.network}.` }),
+        el('button', { type: 'button', class: 'btn small danger', text: 'Turn off', onclick: async () => {
+          await act('/api/remote', { on: false }, 'Turned off. Your phone\'s saved link no longer works.');
+          show({ on: false });
+        } }))));
+  };
+  fetch('/api/remote-state').then(r => r.json()).then(show).catch(() => show({ on: false }));
+  return box;
 }
 
 function confirmUninstall() {

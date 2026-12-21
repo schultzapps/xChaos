@@ -244,10 +244,10 @@ func hostAlerts(s *client.Snapshot, cfg Config, r Reach, inf *server.Info, code,
 		case r.NAT == "double-nat":
 			add("warn", "double-nat", "There's a second router between you and the internet",
 				"Your router's internet side has the address "+r.External+", which belongs to another router or modem, so the port has to be opened on that one too.",
-				"Open the setup guide on the Room tab: it shows how to handle two routers.")
+				"Open the setup guide on Overview › Room: it shows how to handle two routers.")
 		case r.State == "failed":
 			add("warn", "portmap-failed", "Your router didn't open the port automatically",
-				r.Err, "Follow the step-by-step guide on the Room tab (about 5 minutes), or let a friend with an easier router create the room.")
+				r.Err, "Follow the step-by-step guide on Overview › Room (about 5 minutes), or let a friend with an easier router create the room.")
 		}
 	}
 	if inf != nil {
@@ -255,7 +255,7 @@ func hostAlerts(s *client.Snapshot, cfg Config, r Reach, inf *server.Info, code,
 		case n >= 20:
 			add("error", "guessing", "Someone may be guessing your join code",
 				fmt.Sprintf("%d join attempts with a wrong code in the last 10 minutes.", n),
-				"Lock the room on Overview › Players once everyone has joined, or press New join code on the Room tab and text the new one to your friends.")
+				"Lock the room on Overview › Players once everyone has joined, or press New join code on Overview › Room and text the new one to your friends.")
 		case n >= 3:
 			add("info", "bad-joins", fmt.Sprintf("%d join attempts with a wrong code", n),
 				"Probably a friend mistyped the join code.", "Ask them to check it against your text.")
@@ -288,7 +288,7 @@ func (a *App) stoppedAlerts(cfg Config) []Alert {
 	}
 	if cfg.Mode == "join" && cfg.Invite == "" {
 		al = append(al, Alert{Sev: "info", Code: "no-invite", Title: "Enter a join code to join",
-			Detail: "Ask the room owner to text you their join code and type it on the Room tab, or choose Create a room there."})
+			Detail: "Ask the room owner to text you their join code and type it on Overview › Room, or choose Create a room there."})
 	}
 	return al
 }
@@ -487,7 +487,7 @@ func buildAlerts(s *client.Snapshot, rows []PlayerRow, hosting bool, cfg Config)
 	switch s.State {
 	case client.StateRejected:
 		add("error", "rejected", "The server refused to let you join", s.Message,
-			"Check the join code with the room owner. If they made a new one, type the new code on the Room tab and press Save & rejoin.")
+			"Check the join code with the room owner. If they made a new one, type the new code on Overview › Room and press Save & rejoin.")
 	case client.StateKicked:
 		add("error", "kicked", "You were removed from the room", s.Message, "Ask the room owner, then press Start to rejoin.")
 	case client.StateJoining, client.StateReconnecting:

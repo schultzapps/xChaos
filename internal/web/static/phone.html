@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xChaos: join a room</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/phone.css">
+</head>
+<body>
+<main>
+  <div class="brand"><img src="/icon.svg" alt="" class="logo"><span>xChaos</span></div>
+  <h1>Join a room</h1>
+  <form id="form" novalidate>
+    <label for="code">Join code</label>
+    <input id="code" class="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+      placeholder="Paste it here" enterkeyhint="go">
+    <p id="msg" class="muted">Long-press the box and choose Paste. Capital letters and dashes are optional.</p>
+    <button id="join" type="submit" disabled>Join on my PC</button>
+  </form>
+  <p id="done" class="done" hidden></p>
+</main>
+<script src="/phone.js"></script>
+</body>
+</html>
