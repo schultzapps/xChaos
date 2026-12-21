@@ -27,7 +27,9 @@ Download the right file from the [Releases](../../releases) page:
 | Windows 10 or 11 | `xChaos-windows-x64.exe` (or `-arm64` on ARM laptops) |
 | Windows 7, 8 or 8.1 | `xChaos-windows7-x64.exe` (`-x86` for 32-bit Windows) |
 
-**Windows:** xChaos needs [Npcap](https://npcap.com/#download), the free packet driver Wireshark also uses. Its license doesn't allow bundling it, so if it's missing, xChaos shows an **Install Npcap** button: it downloads the official installer from npcap.com, checks that Nmap Software signed it, and opens it. Click **Yes** if Windows asks, keep the default options and click **Install**; xChaos carries on by itself when it's done. (Or install Npcap yourself first.) The first time you run xChaos, Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** (xChaos isn't code-signed).
+**Windows:** open the downloaded .exe. The first time, Windows SmartScreen may say *"Windows protected your PC"*. Click **More info → Run anyway** (xChaos isn't code-signed). xChaos then installs itself for your Windows user, with no administrator rights needed: it adds **xChaos** to the Start menu and starts from there, so you can delete the downloaded file. To update, just open a newer download: it replaces the installed copy and keeps your settings. (To run it without installing, start it with `--portable`.)
+
+xChaos also needs [Npcap](https://npcap.com/#download), the free packet driver Wireshark and XLink Kai also use. If you've used XLink Kai on that PC, you already have it. Npcap's license doesn't allow bundling it, so if it's missing, xChaos shows an **Install Npcap** button: it downloads the official installer from npcap.com, checks that Nmap Software signed it, and opens it. Click **Yes** if Windows asks, keep the default options and click **Install**. xChaos carries on by itself when it's done.
 
 **Mac:** unzip and drag **xChaos** to Applications. The first time you open it, macOS says it can't check xChaos for malicious software, because it isn't from the App Store or a paid Apple developer account. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. (On macOS 14 and older, you can instead right-click the app and choose **Open**.) If xChaos says it can't capture packets, click **Grant capture access** in the console. It asks for your Mac password and lasts until you restart.
 
@@ -58,6 +60,13 @@ Two different "hosts" are involved, and only one affects gameplay:
 - **The game host** (whoever creates the match on their Xbox) is the one with host advantage, exactly as on original Xbox Live and in XLink Kai. That console plays with zero lag, and everyone else plays at their ping to it. xChaos can't remove that; it's how the game works.
 
 The **Overview** tab helps you pick: under the ping grid, **Who should host the match?** ranks players by how far their farthest opponent would be. The top player is the fairest game host. If anyone is *Relayed*, it also helps if the xChaos host and the game host are the same person.
+
+### Uninstalling
+
+- **Windows:** open **Settings → Apps → Installed apps** (on Windows 7/8: **Control Panel → Programs and Features**), find **xChaos** and choose **Uninstall**. Or, in the xChaos console, go to **Settings → Uninstall xChaos…**. Both close xChaos and remove the program and its Start menu shortcut.
+- **Mac:** quit xChaos (menu-bar icon → **Quit xChaos**) and drag it from Applications to the Trash.
+
+Your settings (gamertag, join codes) are kept, so reinstalling brings them back. To remove them too, delete the `xChaos` folder in `%APPDATA%` on Windows, or `~/Library/Application Support/xChaos` on a Mac.
 
 ## Troubleshooting
 

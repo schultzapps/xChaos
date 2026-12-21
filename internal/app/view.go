@@ -50,6 +50,8 @@ type AppInfo struct {
 	NeedNpcap bool   `json:"need_npcap,omitempty"` // Windows without Npcap: offer to install it
 	NpcapStep string `json:"npcap_state,omitempty"`
 	NpcapMsg  string `json:"npcap_msg,omitempty"`
+	Installed bool   `json:"just_installed,omitempty"` // Windows: first run after installing
+	CanUninst bool   `json:"can_uninstall,omitempty"`
 }
 
 // Status is the headline state shown in the status bar.
@@ -204,6 +206,7 @@ func (a *App) npcapView(v *View) {
 	st := a.npcap
 	a.mu.Unlock()
 	v.App.NpcapStep, v.App.NpcapMsg = st.State, st.Msg
+	v.App.Installed, v.App.CanUninst = a.inst.JustInstalled, a.inst.CanUninstall
 	if !a.NeedNpcap() {
 		return
 	}

@@ -29,6 +29,7 @@ import (
 	"xchaos/internal/server"
 	"xchaos/internal/tray"
 	"xchaos/internal/web"
+	"xchaos/internal/winsetup"
 )
 
 func main() {
@@ -44,6 +45,15 @@ func main() {
 			return
 		case "demo":
 			runApp(args[1:], true)
+			return
+		case "uninstall": // run by Windows' Settings > Apps
+			cfgPath, _, err := app.Paths()
+			if err != nil {
+				fatal("%v", err)
+			}
+			if err := winsetup.Uninstall(filepath.Join(filepath.Dir(cfgPath), "session.json"), true); err != nil {
+				fatal("%v", err)
+			}
 			return
 		case "version", "--version", "-v":
 			fmt.Printf("xChaos %s (%s/%s)\n", proto.AppVersion, runtime.GOOS, runtime.GOARCH)
@@ -63,7 +73,9 @@ const usage = `xChaos ` + proto.AppVersion + ` — Xbox System Link over the int
   xchaos server [flags]  run a standalone session server (e.g. on a VPS)
   xchaos version
 
-App flags:   --no-browser   --no-tray   --ui-port N
+  xchaos uninstall       Windows: remove the installed copy (settings are kept)
+
+App flags:   --no-browser   --no-tray   --ui-port N   --portable (Windows: don't install)
 Server flags: run "xchaos server -h"`
 
 type sessionFile struct {
@@ -78,6 +90,8 @@ func runApp(args []string, demoMode bool) {
 	noTray := fs.Bool("no-tray", false, "no menu-bar / system-tray icon")
 	uiPort := fs.Int("ui-port", 0, "console port (default from settings, 47800)")
 	cfgFlag := fs.String("config", "", "settings file to use (default: your user settings folder)")
+	portable := fs.Bool("portable", false, "Windows: run from here instead of installing")
+	justInstalled := fs.Bool("installed", false, "") // set by the installer for the first run
 	fs.Parse(args)
 
 	var a *app.App
@@ -101,7 +115,28 @@ func runApp(args []string, demoMode bool) {
 			logPath = strings.TrimSuffix(cfgPath, filepath.Ext(cfgPath)) + ".log"
 		}
 		sessPath = filepath.Join(filepath.Dir(cfgPath), "session.json")
-		a = app.New(app.Options{ConfigPath: cfgPath, LogFile: logPath})
+		// Windows: the first run of a downloaded copy installs it for this
+		// user and starts the installed copy; a newer download updates it.
+		if !*portable && *cfgFlag == "" {
+			os.MkdirAll(filepath.Dir(logPath), 0o700)
+			logf := func(f string, v ...interface{}) {
+				if lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+					fmt.Fprintf(lf, "%s [info] %s\n", time.Now().Format("2006/01/02 15:04:05"), fmt.Sprintf(f, v...))
+					lf.Close()
+				}
+			}
+			var pass []string
+			fs.Visit(func(f *flag.Flag) {
+				if f.Name != "installed" {
+					pass = append(pass, "--"+f.Name+"="+f.Value.String())
+				}
+			})
+			if winsetup.Run(winsetup.Options{Version: proto.AppVersion, SessionFile: sessPath, Args: pass, Logf: logf}) {
+				return
+			}
+		}
+		a = app.New(app.Options{ConfigPath: cfgPath, LogFile: logPath, JustInstalled: *justInstalled,
+			CanUninstall: winsetup.Installed(), Uninstall: func() error { return winsetup.Uninstall("", false) }})
 		if port == 0 {
 			port = a.Config().UIPort
 		}

@@ -115,6 +115,7 @@ func (s *Server) handler() http.Handler {
 		"/api/xbox/forget":   s.post(s.forgetXbox),
 		"/api/fix-capture":   s.post(s.fixCapture),
 		"/api/npcap/install": s.post(s.installNpcap),
+		"/api/uninstall":     s.post(s.uninstall),
 		"/api/quit":          s.post(s.quit),
 	}
 	for path, h := range api {
@@ -454,6 +455,14 @@ func (s *Server) forgetXbox(w http.ResponseWriter, r *http.Request, body []byte)
 		return
 	}
 	s.app.ForgetXbox(m)
+	ok(w)
+}
+
+func (s *Server) uninstall(w http.ResponseWriter, r *http.Request, _ []byte) {
+	if err := s.app.Uninstall(); err != nil {
+		writeErr(w, err)
+		return
+	}
 	ok(w)
 }
 

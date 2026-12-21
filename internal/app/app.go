@@ -52,6 +52,7 @@ type App struct {
 	quitOnce sync.Once
 	reach    Reach
 	npcap    npcapStatus
+	inst     Options // JustInstalled, CanUninstall, Uninstall
 }
 
 // npcapStatus tracks the "Install Npcap" button (Windows).
@@ -67,11 +68,16 @@ type Options struct {
 	Starter    Starter
 	Demo       bool
 	LogFile    string
+
+	JustInstalled bool         // Windows: first run after installing itself
+	CanUninstall  bool         // Windows: this is the installed copy
+	Uninstall     func() error // removes the installed program (Windows)
 }
 
 // New creates the app.
 func New(o Options) *App {
-	a := &App{cfgPath: o.ConfigPath, starter: o.Starter, demo: o.Demo, quit: make(chan struct{})}
+	a := &App{cfgPath: o.ConfigPath, starter: o.Starter, demo: o.Demo, quit: make(chan struct{}),
+		inst: Options{JustInstalled: o.JustInstalled, CanUninstall: o.CanUninstall && o.Uninstall != nil, Uninstall: o.Uninstall}}
 	if a.starter == nil {
 		a.starter = realStart
 	}
@@ -97,6 +103,24 @@ func New(o Options) *App {
 
 // Quit returns a channel closed when the user quits from the console.
 func (a *App) Quit() <-chan struct{} { return a.quit }
+
+// Uninstall removes the installed program (Windows) and quits. Settings
+// are kept.
+func (a *App) Uninstall() error {
+	if !a.inst.CanUninstall {
+		return errors.New("this copy of xChaos isn't installed, so there's nothing to uninstall: just delete it")
+	}
+	a.Stop()
+	if err := a.inst.Uninstall(); err != nil {
+		return err
+	}
+	a.Logf("info", "xChaos was uninstalled")
+	go func() {
+		time.Sleep(500 * time.Millisecond) // let the console get its answer
+		a.RequestQuit()
+	}()
+	return nil
+}
 
 // RequestQuit stops everything and signals Quit.
 func (a *App) RequestQuit() {

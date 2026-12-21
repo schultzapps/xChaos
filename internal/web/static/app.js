@@ -36,6 +36,7 @@ function svg(tag, attrs) {
 let S = null;          // latest state from the app
 let tab = 'overview';
 let pollTimer = null;
+let installedSeen = false; // "xChaos is installed" banner dismissed
 let mouseDown = false;   // the user may be dragging to select text
 let selChangedAt = 0;    // when the text selection last changed
 document.addEventListener('mousedown', () => { mouseDown = true; });
@@ -173,6 +174,7 @@ function renderStatus() {
   $('#btn-restart').disabled = !S.running;
   $('#btn-stop').disabled = !S.running;
   $('#demo-banner').hidden = !S.app.demo;
+  $('#installed-banner').hidden = !S.app.just_installed || installedSeen;
 
   const errs = S.alerts.filter(a => a.sev === 'error').length;
   const warns = S.alerts.filter(a => a.sev === 'warn').length;
@@ -629,6 +631,7 @@ async function renderSettings() {
       el('span', { class: 'form-msg', id: 'form-msg' }),
       el('span', { class: 'spacer' }),
       el('button', { type: 'button', class: 'btn', text: 'Reset to defaults…', disabled: S.app.demo, onclick: confirmReset }),
+      S.app.can_uninstall ? el('button', { type: 'button', class: 'btn danger', text: 'Uninstall xChaos…', onclick: confirmUninstall }) : '',
       el('button', { type: 'button', class: 'btn danger', text: 'Quit xChaos', onclick: async () => {
         if (!confirm('Quit xChaos? Your client will disconnect.')) return;
         await act('/api/quit');
@@ -646,6 +649,16 @@ async function renderSettings() {
     : null;
   main.replaceChildren(S.app.demo ? el('p', { class: 'demo-banner', text: 'Settings are read-only in demo mode.' }) : '', form, saved || '');
   syncMode();
+}
+
+function confirmUninstall() {
+  if (!confirm('Uninstall xChaos from this PC?\n\nThe client disconnects, and xChaos is removed with its Start menu shortcut. Your settings (gamertag, join codes) stay on this PC, so reinstalling brings them back.')) return;
+  act('/api/uninstall').then(r => {
+    if (!r) return;
+    document.body.replaceChildren(el('main', { class: 'locked-box', style: 'margin:15vh auto' },
+      el('h1', { text: 'xChaos was uninstalled' }),
+      el('p', { text: 'You can close this tab. To use xChaos again, download it from GitHub and open it.' })));
+  });
 }
 
 // A real dialog (not confirm()) so it can offer the keep-identity choice.
@@ -743,3 +756,7 @@ $('#btn-stop').addEventListener('click', () => act('/api/stop', null, 'Stopped')
   } catch (_) { /* stream will retry */ }
   connect();
 })();
+
+document.addEventListener('click', e => {
+  if (e.target && e.target.id === 'installed-ok') { installedSeen = true; $('#installed-banner').hidden = true; }
+});

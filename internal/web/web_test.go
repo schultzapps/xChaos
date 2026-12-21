@@ -71,6 +71,10 @@ func TestConsoleSecurity(t *testing.T) {
 		{"npcap install: GET refused", "GET", "/api/npcap/install", good, nil, true, 405},
 		{"npcap install: cross-site origin", "POST", "/api/npcap/install", good, map[string]string{"X-xChaos": "1", "Origin": "https://evil.example"}, true, 403},
 		{"npcap install: no cookie", "POST", "/api/npcap/install", good, post, false, 401},
+		{"uninstall: GET refused", "GET", "/api/uninstall", good, nil, true, 405},
+		{"uninstall: no custom header", "POST", "/api/uninstall", good, map[string]string{"Origin": "http://" + good}, true, 403},
+		{"uninstall: cross-site origin", "POST", "/api/uninstall", good, map[string]string{"X-xChaos": "1", "Origin": "https://evil.example"}, true, 403},
+		{"uninstall: no cookie", "POST", "/api/uninstall", good, post, false, 401},
 		{"index locked without token", "GET", "/", good, nil, false, 401},
 		{"bad token in URL gives no cookie", "GET", "/?t=nope", good, nil, false, 303},
 	}

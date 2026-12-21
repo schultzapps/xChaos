@@ -10,13 +10,13 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"xchaos/internal/winutil"
 )
 
 // CanInstallNpcap reports whether InstallNpcap is available.
@@ -118,20 +118,11 @@ func InstallNpcap(ctx context.Context, step func(string)) error {
 // checkNpcapSignature asks Windows (via PowerShell's Get-AuthenticodeSignature)
 // whether the file's signature is valid and who signed it.
 func checkNpcapSignature(ctx context.Context, path string) error {
-	root := os.Getenv("SystemRoot")
-	if root == "" {
-		root = `C:\Windows`
-	}
-	ps := filepath.Join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-Command",
+	out, err := winutil.PowerShell(ctx,
 		`$s = Get-AuthenticodeSignature -LiteralPath $env:XCHAOS_FILE; `+
 			`Write-Output ([string]$s.Status); `+
-			`if ($s.SignerCertificate) { Write-Output $s.SignerCertificate.GetNameInfo('SimpleName', $false) }`)
-	cmd.Env = append(os.Environ(), "XCHAOS_FILE="+path)                                 // no quoting of the path in the script
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
-	out, err := cmd.Output()
+			`if ($s.SignerCertificate) { Write-Output $s.SignerCertificate.GetNameInfo('SimpleName', $false) }`,
+		"XCHAOS_FILE="+path) // the path goes in the environment: no quoting in the script
 	if err != nil {
 		return fmt.Errorf("couldn't check the installer's signature (%v). Install Npcap yourself from npcap.com", err)
 	}
