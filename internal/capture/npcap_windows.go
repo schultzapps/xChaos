@@ -28,7 +28,7 @@ var (
 	wp     struct {
 		findalldevs, freealldevs, create, setSnaplen, setPromisc, setTimeout,
 		setImmediate, activate, nextEx, sendpacket, close, geterr, compile,
-		setfilter, freecode, libVersion, datalink uintptr
+		setfilter, freecode, libVersion, datalink, setmintocopy uintptr
 	}
 )
 
@@ -102,6 +102,7 @@ func loadWpcap() error {
 		wp.setPromisc = get("pcap_set_promisc", true)
 		wp.setTimeout = get("pcap_set_timeout", true)
 		wp.setImmediate = get("pcap_set_immediate_mode", false)
+		wp.setmintocopy = get("pcap_setmintocopy", false)
 		wp.activate = get("pcap_activate", true)
 		wp.nextEx = get("pcap_next_ex", true)
 		wp.sendpacket = get("pcap_sendpacket", true)
@@ -178,6 +179,12 @@ func Open(id string, pcMAC frame.MAC) (Device, error) {
 			return nil, ErrPermission
 		}
 		return nil, fmt.Errorf("pcap_activate: %s", msg)
+	}
+	// Hand over each packet at once, not once 16 KB have piled up. Immediate
+	// mode already does this; older or WinPcap-compatible drivers that ignore
+	// it would otherwise release game traffic in clumps.
+	if wp.setmintocopy != 0 {
+		call(wp.setmintocopy, h, 0)
 	}
 	// Same rule as on macOS: only real Ethernet framing (DLT_EN10MB).
 	if dlt := int32(call(wp.datalink, h)); dlt != 1 {

@@ -26,6 +26,7 @@ import (
 	"xchaos/internal/app"
 	"xchaos/internal/demo"
 	"xchaos/internal/proto"
+	"xchaos/internal/realtime"
 	"xchaos/internal/server"
 	"xchaos/internal/tray"
 	"xchaos/internal/web"
@@ -166,6 +167,9 @@ func runApp(args []string, demoMode bool) {
 	url := ws.URL()
 	fmt.Printf("xChaos %s console: %s\n", proto.AppVersion, url)
 	a.Logf("info", fmt.Sprintf("xChaos %s started (%s)", proto.AppVersion, app.OSName()))
+	if err := realtime.Keep(); err != nil {
+		a.Logf("warn", "Could not stop the OS from throttling xChaos in the background (game traffic may stutter): "+err.Error())
+	}
 	if !*noBrowser {
 		openBrowser(url)
 	}

@@ -69,6 +69,8 @@ if [ "$(uname)" = "Darwin" ]; then
   <key>NSHighResolutionCapable</key><true/>
   <!-- No Dock icon: xChaos lives in the menu bar and its window is the browser console. -->
   <key>LSUIElement</key><true/>
+  <!-- Never App Nap: a napping app forwards game traffic in clumps (players stutter). -->
+  <key>NSAppSleepDisabled</key><true/>
   <key>NSLocalNetworkUsageDescription</key>
   <string>xChaos connects your Xbox to your friends' consoles, and talks to your router to open the hosting port.</string>
 </dict>
