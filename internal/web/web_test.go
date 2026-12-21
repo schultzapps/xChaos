@@ -127,3 +127,34 @@ func TestStaticHasNoInnerHTML(t *testing.T) {
 		}
 	}
 }
+
+// "Got it" on the installed banner hides it in every console window, and
+// on later visits, until xChaos is next installed.
+func TestInstalledBannerDismissal(t *testing.T) {
+	cfg := app.DefaultConfig()
+	cfg.Gamertag = "Tester"
+	a := app.New(app.Options{Config: &cfg, JustInstalled: true, Starter: func(*app.App, app.Config) (*app.Session, error) {
+		return nil, errTest
+	}})
+	s, err := Listen(a, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	good := "127.0.0.1:" + strconv.Itoa(s.port)
+	shown := func() bool {
+		return strings.Contains(do(s, "GET", "/api/state", good, nil, true).Body.String(), `"just_installed":true`)
+	}
+	if !shown() {
+		t.Fatal("banner not shown on the first run after installing")
+	}
+	if w := do(s, "GET", "/api/installed-ok", good, nil, true); w.Code != 405 {
+		t.Errorf("GET installed-ok: %d, want 405", w.Code)
+	}
+	if w := do(s, "POST", "/api/installed-ok", good, map[string]string{"X-xChaos": "1", "Origin": "http://" + good}, true); w.Code != 200 {
+		t.Fatalf("installed-ok: %d", w.Code)
+	}
+	if shown() {
+		t.Fatal("banner still shown after Got it")
+	}
+}

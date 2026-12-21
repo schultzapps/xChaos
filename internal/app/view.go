@@ -204,9 +204,10 @@ func (a *App) View(withTrace bool) (v View) {
 func (a *App) npcapView(v *View) {
 	a.mu.Lock()
 	st := a.npcap
+	v.App.Installed = a.inst.JustInstalled
 	a.mu.Unlock()
 	v.App.NpcapStep, v.App.NpcapMsg = st.State, st.Msg
-	v.App.Installed, v.App.CanUninst = a.inst.JustInstalled, a.inst.CanUninstall
+	v.App.CanUninst = a.inst.CanUninstall
 	if !a.NeedNpcap() {
 		return
 	}

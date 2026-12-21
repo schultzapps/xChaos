@@ -116,6 +116,7 @@ func (s *Server) handler() http.Handler {
 		"/api/fix-capture":   s.post(s.fixCapture),
 		"/api/npcap/install": s.post(s.installNpcap),
 		"/api/uninstall":     s.post(s.uninstall),
+		"/api/installed-ok":  s.post(s.installedOK),
 		"/api/quit":          s.post(s.quit),
 	}
 	for path, h := range api {
@@ -479,6 +480,11 @@ func (s *Server) fixCapture(w http.ResponseWriter, r *http.Request, _ []byte) {
 		writeErr(w, err)
 		return
 	}
+	ok(w)
+}
+
+func (s *Server) installedOK(w http.ResponseWriter, r *http.Request, _ []byte) {
+	s.app.InstalledNoticeSeen()
 	ok(w)
 }
 

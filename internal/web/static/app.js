@@ -758,5 +758,9 @@ $('#btn-stop').addEventListener('click', () => act('/api/stop', null, 'Stopped')
 })();
 
 document.addEventListener('click', e => {
-  if (e.target && e.target.id === 'installed-ok') { installedSeen = true; $('#installed-banner').hidden = true; }
+  if (e.target && e.target.id === 'installed-ok') {
+    installedSeen = true;
+    $('#installed-banner').hidden = true;
+    api('/api/installed-ok').catch(() => {}); // so it stays hidden in other windows and later visits
+  }
 });

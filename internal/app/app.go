@@ -106,6 +106,14 @@ func (a *App) Quit() <-chan struct{} { return a.quit }
 
 // Uninstall removes the installed program (Windows) and quits. Settings
 // are kept.
+// InstalledNoticeSeen hides the "xChaos is installed" banner for good (it
+// shows only on the first run after installing, until Got it is clicked).
+func (a *App) InstalledNoticeSeen() {
+	a.mu.Lock()
+	a.inst.JustInstalled = false
+	a.mu.Unlock()
+}
+
 func (a *App) Uninstall() error {
 	if !a.inst.CanUninstall {
 		return errors.New("this copy of xChaos isn't installed, so there's nothing to uninstall: just delete it")

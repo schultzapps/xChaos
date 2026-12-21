@@ -96,7 +96,11 @@ func Run(o Options) bool {
 		logf("self-install: Apps & features entry: %v", err)
 	}
 	logf("self-install: installed xChaos %s in %s", o.Version, dir)
-	return launch(target, dir, append([]string{"--installed"}, o.Args...), logf)
+	args := o.Args
+	if installed == "" {
+		args = append([]string{"--installed"}, args...) // first install: show the "installed" banner once
+	}
+	return launch(target, dir, args, logf)
 }
 
 // exeVersion asks an xChaos program for its version ("" if missing or unreadable).
