@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -69,6 +68,7 @@ func Run(o Options) bool {
 	if s, err := filepath.EvalSymlinks(self); err == nil {
 		self = s
 	}
+	cleanLeftovers()
 	if samePath(self, target) {
 		return false // already the installed copy
 	}
@@ -160,12 +160,7 @@ func ensureShortcut(target, dir string, logf func(string, ...interface{})) {
 		return
 	}
 	os.MkdirAll(filepath.Dir(lnk), 0o755)
-	_, err = winutil.PowerShell(context.Background(),
-		`$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:XC_LNK); `+
-			`$s.TargetPath = $env:XC_EXE; $s.WorkingDirectory = $env:XC_DIR; `+
-			`$s.Description = 'xChaos: Xbox System Link over the internet'; $s.Save()`,
-		"XC_LNK="+lnk, "XC_EXE="+target, "XC_DIR="+dir)
-	if err != nil {
+	if err := createShortcut(lnk, target, dir, "xChaos: Xbox System Link over the internet"); err != nil {
 		logf("self-install: Start menu shortcut: %v", err)
 	}
 }
@@ -285,23 +280,66 @@ func Uninstall(sessionFile string, ask bool) error {
 	registry.DeleteKey(registry.CURRENT_USER, uninstallKey)
 
 	self, _ := os.Executable()
-	if !strings.HasPrefix(strings.ToLower(filepath.Clean(self)), strings.ToLower(filepath.Clean(dir))+`\`) {
-		os.RemoveAll(dir)
-	} else {
-		// This program is inside the folder and can't delete itself while it
-		// runs: a hidden cmd.exe retries for ~20 s until the folder is gone.
-		cmd := exec.Command(filepath.Join(winutil.System32(), "cmd.exe"))
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000,
-			CmdLine: `/c for /l %i in (1,1,10) do (ping -n 3 127.0.0.1 >nul & rmdir /s /q "` + dir + `" 2>nul & if not exist "` + dir + `" exit)`}
-		if err := cmd.Start(); err != nil {
-			return err
+	if err := removeInstallDir(dir, self, os.TempDir()); err != nil {
+		if ask {
+			messageBox("xChaos couldn't remove its folder:\n"+dir+"\n\nYou can delete it yourself.", windows.MB_OK|windows.MB_ICONWARNING)
 		}
-		cmd.Process.Release()
+		return err
 	}
 	if ask {
 		messageBox("xChaos was uninstalled.", windows.MB_OK|windows.MB_ICONINFORMATION)
 	}
 	return nil
+}
+
+// leftoverPrefix names the program file an uninstall moves out of the way.
+const leftoverPrefix = "xChaos-uninstalled-"
+
+// removeInstallDir deletes the install folder. A running program can't be
+// deleted on Windows, but it can be renamed, so when this program is in the
+// folder it first moves itself into park (the temp folder). The next xChaos
+// start, or Windows' own temp clean-up, deletes it from there.
+func removeInstallDir(dir, self, park string) error {
+	if wd, err := os.Getwd(); err == nil && within(wd, dir) {
+		os.Chdir(park) // a process's current folder can't be deleted either
+	}
+	if within(self, dir) {
+		moved := filepath.Join(park, fmt.Sprintf("%s%d.exe", leftoverPrefix, os.Getpid()))
+		if err := os.Rename(self, moved); err != nil {
+			// The temp folder may be on another drive: park it next to the folder.
+			moved = filepath.Join(filepath.Dir(dir), fmt.Sprintf("%s%d.exe", leftoverPrefix, os.Getpid()))
+			if err := os.Rename(self, moved); err != nil {
+				return err
+			}
+		}
+	}
+	var err error
+	for i := 0; i < 10; i++ {
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
+		}
+		time.Sleep(300 * time.Millisecond) // e.g. antivirus still scanning a file
+	}
+	return err
+}
+
+// within reports whether path is inside dir.
+func within(path, dir string) bool {
+	return strings.HasPrefix(strings.ToLower(filepath.Clean(path))+`\`, strings.ToLower(filepath.Clean(dir))+`\`)
+}
+
+// cleanLeftovers deletes programs parked by an earlier uninstall.
+func cleanLeftovers() {
+	places := []string{os.TempDir()}
+	if dir, err := installDir(); err == nil {
+		places = append(places, filepath.Dir(dir))
+	}
+	for _, p := range places {
+		old, _ := filepath.Glob(filepath.Join(p, leftoverPrefix+"*.exe"))
+		for _, f := range old {
+			os.Remove(f) // fails harmlessly if that program is still running
+		}
+	}
 }
 
 const idYes = 6 // IDYES

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"xchaos/internal/proto"
 )
 
 // The committed icons must match what mkicons draws. Pixels are compared,
@@ -47,6 +49,23 @@ func TestCommittedIconsAreCurrent(t *testing.T) {
 		}
 		if !bytes.Equal(b, c.want) {
 			t.Errorf("%s is out of date: run go run ./scripts/mkicons", c.path)
+		}
+	}
+}
+
+// The .exe version details come from AppVersion, so the .syso files must be
+// made again whenever it changes.
+func TestSysoMatchesAppVersion(t *testing.T) {
+	for _, arch := range []string{"amd64", "386", "arm64"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "rsrc_windows_"+arch+".syso"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(b, versionInfo(proto.AppVersion)) {
+			t.Errorf("rsrc_windows_%s.syso doesn't have version %s: run go run ./scripts/mkicons", arch, proto.AppVersion)
+		}
+		if !bytes.Contains(b, []byte(manifest)) {
+			t.Errorf("rsrc_windows_%s.syso has an old manifest: run go run ./scripts/mkicons", arch)
 		}
 	}
 }

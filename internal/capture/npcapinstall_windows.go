@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -37,6 +36,29 @@ func NpcapInstalled() bool {
 // opens it. Windows asks the user for permission (UAC) and the user clicks
 // through Npcap's own installer. step reports progress for the console.
 func InstallNpcap(ctx context.Context, step func(string)) error {
+	path, err := downloadNpcap(ctx, step)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+
+	step("Opening Npcap's installer…")
+	verb, _ := windows.UTF16PtrFromString("open")
+	file, _ := windows.UTF16PtrFromString(path)
+	cwd, _ := windows.UTF16PtrFromString(dir)
+	if err := windows.ShellExecute(0, verb, file, nil, cwd, windows.SW_SHOWNORMAL); err != nil {
+		os.RemoveAll(dir)
+		if errors.Is(err, windows.ERROR_CANCELLED) {
+			return errors.New("Windows didn't get permission to install Npcap (you clicked No). Try again and click Yes")
+		}
+		return fmt.Errorf("couldn't open the installer: %v", err)
+	}
+	return nil // the installer file stays in the temp folder while it runs
+}
+
+// downloadNpcap fetches the newest installer into a new temp folder and
+// checks its signature. It returns the installer's path.
+func downloadNpcap(ctx context.Context, step func(string)) (string, error) {
 	client := &http.Client{
 		Timeout: 3 * time.Minute,
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
@@ -72,70 +94,47 @@ func InstallNpcap(ctx context.Context, step func(string)) error {
 	step("Finding the latest Npcap on npcap.com…")
 	page, err := get(npcapSite, 2<<20)
 	if err != nil {
-		return err
+		return "", err
 	}
 	name, err := latestNpcapFile(page)
 	if err != nil {
-		return err
+		return "", err
 	}
 	step("Downloading " + name + "…")
 	exe, err := get(npcapDist+name, 50<<20)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !bytes.HasPrefix(exe, []byte("MZ")) {
-		return errors.New("npcap.com didn't send a Windows program")
+		return "", errors.New("npcap.com didn't send a Windows program")
 	}
 	dir, err := os.MkdirTemp("", "xchaos-npcap-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, exe, 0o600); err != nil {
-		return err
+		os.RemoveAll(dir)
+		return "", err
 	}
 
 	step("Checking the installer's digital signature…")
-	if err := checkNpcapSignature(ctx, path); err != nil {
+	if err := checkNpcapSignature(path); err != nil {
 		os.RemoveAll(dir)
-		return err
+		return "", err
 	}
-
-	step("Opening Npcap's installer…")
-	verb, _ := windows.UTF16PtrFromString("open")
-	file, _ := windows.UTF16PtrFromString(path)
-	cwd, _ := windows.UTF16PtrFromString(dir)
-	if err := windows.ShellExecute(0, verb, file, nil, cwd, windows.SW_SHOWNORMAL); err != nil {
-		os.RemoveAll(dir)
-		if errors.Is(err, windows.ERROR_CANCELLED) {
-			return errors.New("Windows didn't get permission to install Npcap (you clicked No). Try again and click Yes")
-		}
-		return fmt.Errorf("couldn't open the installer: %v", err)
-	}
-	return nil // the installer file stays in the temp folder while it runs
+	return path, nil
 }
 
-// checkNpcapSignature asks Windows (via PowerShell's Get-AuthenticodeSignature)
-// whether the file's signature is valid and who signed it.
-func checkNpcapSignature(ctx context.Context, path string) error {
-	out, err := winutil.PowerShell(ctx,
-		`$s = Get-AuthenticodeSignature -LiteralPath $env:XCHAOS_FILE; `+
-			`Write-Output ([string]$s.Status); `+
-			`if ($s.SignerCertificate) { Write-Output $s.SignerCertificate.GetNameInfo('SimpleName', $false) }`,
-		"XCHAOS_FILE="+path) // the path goes in the environment: no quoting in the script
+// checkNpcapSignature asks Windows whether the file's signature is valid
+// and who signed it.
+func checkNpcapSignature(path string) error {
+	signer, err := winutil.Signer(path)
+	if errors.Is(err, winutil.ErrNotTrusted) {
+		return errors.New("Windows doesn't trust the downloaded installer's signature, so xChaos didn't run it. Install Npcap yourself from npcap.com")
+	}
 	if err != nil {
 		return fmt.Errorf("couldn't check the installer's signature (%v). Install Npcap yourself from npcap.com", err)
-	}
-	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(out), "\r", "")), "\n")
-	status, signer := "", ""
-	if len(lines) > 0 {
-		status = strings.TrimSpace(lines[0])
-	}
-	if len(lines) > 1 {
-		signer = strings.TrimSpace(lines[1])
-	}
-	if status != "Valid" {
-		return fmt.Errorf("Windows doesn't trust the downloaded installer's signature (%s), so xChaos didn't run it. Install Npcap yourself from npcap.com", status)
 	}
 	if !trustedNpcapSigner(signer) {
 		return fmt.Errorf("the downloaded installer is signed by %q, not by Nmap Software, so xChaos didn't run it", signer)

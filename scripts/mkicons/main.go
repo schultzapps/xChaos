@@ -2,8 +2,11 @@
 //
 //	internal/tray/icons/   tray and menu-bar icons (embedded in the app)
 //	scripts/icons/         app.icns (Mac app bundle), app.png, app.ico
-//	rsrc_windows_*.syso    the icon of the Windows .exe files (Go links
-//	                       these into Windows builds automatically)
+//	rsrc_windows_*.syso    the Windows .exe resources: icon, version details
+//	                       and manifest (Go links these into Windows builds)
+//
+// Run it again after changing AppVersion: the .exe's version details come
+// from it (a test checks).
 //
 // Run from the repository root:  go run ./scripts/mkicons
 //
@@ -22,6 +25,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+
+	"xchaos/internal/proto"
 )
 
 var (
@@ -72,7 +80,7 @@ func main() {
 	draw := func(n int) image.Image { return appIcon(n, green, 0) }
 	write("scripts/icons/app.ico", ico(exe, draw))
 	for _, arch := range []string{"amd64", "386", "arm64"} {
-		write("rsrc_windows_"+arch+".syso", syso(arch, exe, draw))
+		write("rsrc_windows_"+arch+".syso", syso(arch, proto.AppVersion, exe, draw))
 	}
 }
 
@@ -208,13 +216,16 @@ func iconImage(n int, draw func(int) image.Image) []byte {
 	return dib(draw(n).(*image.NRGBA))
 }
 
-// syso writes a COFF object holding the icon as a Windows resource
-// (RT_ICON images plus an RT_GROUP_ICON directory), which the Go linker
-// adds to the .exe so Explorer, the taskbar and Alt-Tab show it.
-func syso(arch string, sizes []int, draw func(int) image.Image) []byte {
+// syso writes a COFF object holding Windows resources, which the Go linker
+// adds to the .exe: the icon (RT_ICON images plus an RT_GROUP_ICON
+// directory) for Explorer, the taskbar and Alt-Tab; the version details
+// shown in the file's Properties; and the application manifest.
+func syso(arch, version string, sizes []int, draw func(int) image.Image) []byte {
 	const (
 		rtIcon      = 3
 		rtGroupIcon = 14
+		rtVersion   = 16
+		rtManifest  = 24
 		langEnUS    = 0x0409
 	)
 	type res struct {
@@ -239,7 +250,12 @@ func syso(arch string, sizes []int, draw func(int) image.Image) []byte {
 	types := []struct {
 		id   uint32
 		list []res
-	}{{rtIcon, icons}, {rtGroupIcon, []res{{1, grp.Bytes()}}}} // sorted by type ID
+	}{ // sorted by type ID
+		{rtIcon, icons},
+		{rtGroupIcon, []res{{1, grp.Bytes()}}},
+		{rtVersion, []res{{1, versionInfo(version)}}},
+		{rtManifest, []res{{1, []byte(manifest)}}},
+	}
 
 	// Layout: root directory, type directories, language directories,
 	// data entries, then the data itself.
@@ -342,6 +358,106 @@ func syso(arch string, sizes []int, draw func(int) image.Image) []byte {
 	binary.Write(&b, le, uint16(0)) // type
 	b.Write([]byte{3, 0})           // static, no aux symbols
 	binary.Write(&b, le, uint32(4)) // empty string table
+	return b.Bytes()
+}
+
+// manifest tells Windows that xChaos runs with the user's normal rights
+// (never asking to be administrator) and which Windows versions it knows.
+const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <description>xChaos: Xbox System Link over the internet</description>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+    </application>
+  </compatibility>
+</assembly>
+`
+
+// versionStrings are the details shown on the .exe's Properties > Details tab.
+func versionStrings(version string) [][2]string {
+	return [][2]string{
+		{"CompanyName", "xChaos"},
+		{"FileDescription", "xChaos"},
+		{"FileVersion", version},
+		{"InternalName", "xChaos"},
+		{"OriginalFilename", "xChaos.exe"},
+		{"ProductName", "xChaos"},
+		{"ProductVersion", version},
+		{"Comments", "Xbox System Link over the internet. https://github.com/schultzapps/xChaos"},
+	}
+}
+
+// versionInfo builds a VS_VERSIONINFO resource (US English, Unicode).
+func versionInfo(version string) []byte {
+	var v [4]uint16
+	for i, p := range strings.SplitN(version, ".", 4) {
+		n, _ := strconv.Atoi(p)
+		v[i] = uint16(n)
+	}
+	le := binary.LittleEndian
+	ms, ls := uint32(v[0])<<16|uint32(v[1]), uint32(v[2])<<16|uint32(v[3])
+	var fixed bytes.Buffer
+	binary.Write(&fixed, le, [13]uint32{
+		0xfeef04bd, 0x00010000, // signature, structure version
+		ms, ls, ms, ls, // file version, product version
+		0x3f, 0, // flags mask, flags
+		0x00040004, 1, 0, // VOS_NT_WINDOWS32, VFT_APP, no subtype
+		0, 0, // date
+	})
+	var strs [][]byte
+	for _, kv := range versionStrings(version) {
+		val := utf16z(kv[1])
+		strs = append(strs, verNode(kv[0], val, uint16(len(val)/2), 1))
+	}
+	table := verNode("040904b0", nil, 0, 1, strs...)
+	sfi := verNode("StringFileInfo", nil, 0, 1, table)
+	trans := verNode("Translation", []byte{0x09, 0x04, 0xb0, 0x04}, 4, 0)
+	vfi := verNode("VarFileInfo", nil, 0, 1, trans)
+	return verNode("VS_VERSION_INFO", fixed.Bytes(), uint16(fixed.Len()), 0, sfi, vfi)
+}
+
+// verNode is one block of a version resource: length, value length, type
+// (1 for text), key, value and children, each part 32-bit aligned.
+func verNode(key string, value []byte, valueLen, typ uint16, children ...[]byte) []byte {
+	var b bytes.Buffer
+	b.Write([]byte{0, 0}) // length, filled in below
+	binary.Write(&b, binary.LittleEndian, [2]uint16{valueLen, typ})
+	b.Write(utf16z(key))
+	pad4(&b)
+	b.Write(value)
+	for _, c := range children {
+		pad4(&b)
+		b.Write(c)
+	}
+	out := b.Bytes()
+	binary.LittleEndian.PutUint16(out, uint16(len(out)))
+	return out
+}
+
+func pad4(b *bytes.Buffer) {
+	for b.Len()%4 != 0 {
+		b.WriteByte(0)
+	}
+}
+
+// utf16z is s as UTF-16LE with a terminating zero.
+func utf16z(s string) []byte {
+	var b bytes.Buffer
+	for _, r := range utf16.Encode([]rune(s)) {
+		binary.Write(&b, binary.LittleEndian, r)
+	}
+	b.Write([]byte{0, 0})
 	return b.Bytes()
 }
 
