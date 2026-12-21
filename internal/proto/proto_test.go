@@ -3,6 +3,7 @@ package proto
 import (
 	"bytes"
 	"crypto/rand"
+	"strings"
 	"testing"
 )
 
@@ -136,15 +137,31 @@ func TestInviteCode(t *testing.T) {
 	if err != nil || !bytes.Equal(got, s) {
 		t.Fatalf("relaxed parse: %v", err)
 	}
-	// typo
-	bad := []byte(code)
-	if bad[0] == 'A' {
-		bad[0] = 'B'
-	} else {
-		bad[0] = 'A'
+	// Typos. The check character catches 31 in 32 of them, so test a fixed
+	// code (a random one made this test fail 1 run in 32), and that typos
+	// in general are caught at about that rate.
+	fixed := FormatCode(bytes.Repeat([]byte{0x5a}, SecretLen))
+	bad := []byte(fixed)
+	bad[0] = 'A'
+	if _, err := ParseCode(string(bad)); err != ErrCodeTypo {
+		t.Fatalf("typo %s not detected: %v", bad, err)
 	}
-	if _, err := ParseCode(string(bad)); err == nil {
-		t.Fatal("typo not detected")
+	missed, tries := 0, 0
+	for i := 0; i < 26; i++ {
+		for _, ch := range "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" {
+			typo := []byte(strings.ReplaceAll(fixed, "-", ""))
+			if typo[i] == byte(ch) {
+				continue
+			}
+			typo[i] = byte(ch)
+			tries++
+			if _, err := ParseCode(string(typo)); err == nil {
+				missed++
+			}
+		}
+	}
+	if missed*10 > tries { // expected about 1 in 32
+		t.Fatalf("%d of %d one-character typos went undetected", missed, tries)
 	}
 	inv, err := ParseInvite("xchaos://203.0.113.5:4000/" + code)
 	if err != nil || inv.Host != "203.0.113.5" || inv.Port != 4000 {
