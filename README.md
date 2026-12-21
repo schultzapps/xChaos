@@ -103,10 +103,10 @@ Needs Go (any recent version). There are no third-party dependencies.
 go test ./...
 go run . demo
 scripts/build.sh                                     # everything into dist/
-GO_LEGACY=~/go/bin/go1.20.14 scripts/build.sh        # plus unofficial Windows 7/8 builds
+GO_LEGACY=~/go/bin/go1.20.14 scripts/build.sh        # plus the Windows 7/8 builds
 ```
 
-`scripts/build.sh` also makes Linux server and Windows ARM builds; Windows 7/8 builds need **Go 1.20.x**, the last Go version that supports them, so the code avoids newer language features (CI checks this). Releases ship `xChaos-windows-x64.exe`, `xChaos-windows7-x64.exe` and `xChaos-mac-arm64.zip`. To release, create a GitHub release with a tag like `v0.1.3` matching `AppVersion` in `internal/proto/messages.go`; GitHub Actions builds both files and attaches them.
+`scripts/build.sh` also makes Linux server and Windows ARM builds; Windows 7/8 builds need **Go 1.20.x**, the last Go version that supports them, so the code avoids newer language features (CI checks this). Releases ship `xChaos-windows-x64.exe`, `xChaos-windows7-x64.exe` and `xChaos-mac-arm64.zip`. To release, create a GitHub release with a tag like `v0.1.3` matching `AppVersion` in `internal/proto/messages.go`; GitHub Actions builds the files and attaches them.
 
 | Folder | What's there |
 |---|---|
