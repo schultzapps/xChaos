@@ -267,5 +267,10 @@ func TestSeveralXboxesBehindOneClient(t *testing.T) {
 		if p.lan.RxOther.Load() != 0 {
 			t.Fatalf("%s: %d frames reached the LAN that no console there should get", p.e.Snapshot(false).Name, p.lan.RxOther.Load())
 		}
+		// A console that was just detected must not trip the spoof filter
+		// on the other end before the server has bound it to its owner.
+		if d := p.e.Snapshot(false).Drops; d.IngressSpoof != 0 {
+			t.Fatalf("%s blocked %d frames as spoofed in a clean session", p.e.Snapshot(false).Name, d.IngressSpoof)
+		}
 	}
 }

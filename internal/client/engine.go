@@ -98,6 +98,7 @@ type Engine struct {
 	locked   bool
 	maxP     int
 	me       proto.Player
+	myMACs   map[frame.MAC]bool // Xboxes the server has bound to us
 	srvStats proto.ServerStats
 	srvRTT   *pathStats
 	kaSeq    uint32
@@ -482,6 +483,7 @@ func (e *Engine) resetSessionLocked(state, msg string) {
 	e.srvWin = proto.ReplayWindow{}
 	e.peers = map[uint16]*Peer{}
 	e.remoteMACs = map[frame.MAC]uint16{}
+	e.myMACs = nil
 	e.joinAttempts = 0
 	e.srvRTT.reset()
 	e.connectedAt = time.Time{}
@@ -623,6 +625,12 @@ func (e *Engine) handleServerMsgLocked(typ byte, msg []byte) {
 				e.logLocked("error", "The server refused your Xbox MAC because another player already registered it (duplicate MAC).")
 			}
 			e.me = p
+			e.myMACs = map[frame.MAC]bool{}
+			for _, s := range p.MACs {
+				if m, err := frame.ParseMAC(s); err == nil {
+					e.myMACs[m] = true
+				}
+			}
 			return
 		}
 		e.upsertPeerLocked(p, now)

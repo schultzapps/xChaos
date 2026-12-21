@@ -107,6 +107,13 @@ func (e *Engine) onLocalFrame(b []byte) {
 	if e.state != StateConnected {
 		return
 	}
+	if !e.myMACs[f.Src] {
+		// Other players accept this Xbox only once the server has told them
+		// it is ours. Until our own roster entry lists it, they would block
+		// its frames as spoofed, so wait: it rebroadcasts within moments.
+		e.reportSoon = true
+		return
+	}
 	tgt, id, reason := e.opts.Policy.Egress(&f, func(m frame.MAC) (uint16, bool) {
 		o, ok := e.remoteMACs[m]
 		return o, ok
