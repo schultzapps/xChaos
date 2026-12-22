@@ -161,7 +161,7 @@ async function load() {
   g.append(el('section', { class: 'card step' }, el('h2', { text: 'Still not working? Friend stuck on "Connecting…"' }),
     el('ol', { class: 'checklist' },
       li(b('Same code? '), 'If you pressed "New join code", the old one stopped working. Send the new one.'),
-      li(b('Is xChaos started on your PC, with Create a room chosen? '), 'The status at the top should say Connected / You own this room.'),
+      li(b('Is xChaos started on your PC, with Create a room chosen? '), 'The status at the top should say Connected / Room owner.'),
       li(b('UDP? '), 'The rule must be UDP (or Both). TCP alone won\'t work.'),
       li(b('Right PC? '), 'The rule must point to ', code(pcIP), '. If the PC\'s address changed, edit the rule (and do step 5).'),
       li(b('Right port? '), 'Every port box should say ', code(port), '.'),

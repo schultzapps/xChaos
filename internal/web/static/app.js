@@ -176,7 +176,7 @@ function renderStatus() {
   dot.className = 'dot ' + ({ connected: 'connected', starting: 'busy', joining: 'busy', reconnecting: 'busy', rejected: 'error', kicked: 'error', error: 'error' }[st.state] || '');
   $('#status-state').textContent = STATE[st.state] || st.state;
   $('#status-msg').textContent = st.state === 'connected'
-    ? (st.is_host ? 'You own this room' : `Joined ${st.server}`)
+    ? (st.is_host ? 'Room owner' : `Joined ${st.server}`)
     : st.message;
   $('#status-msg').title = $('#status-msg').textContent; // full text where it's cut short
 
@@ -210,6 +210,7 @@ function renderStatus() {
 // ---------- tabs ----------
 function render() {
   if (!S) return;
+  if (syncRoomPages()) return; // moved to Room, which rendered
   renderStatus();
   alertCounts();
   if (onSettings()) {
@@ -273,10 +274,21 @@ const PAGES = {
   diag: { label: 'Diagnostics pages', pages: [['connections', 'Connections'], ['network', 'My Network'], ['log', 'Log'], ['packets', 'Packets']] },
 };
 const onSettings = () => groupOf(tab) === 'settings';
+// Players and Ping only mean something once you're in a room: you own it,
+// or you've joined one (a brief reconnect doesn't count as leaving).
+const ROOM_PAGES = ['players', 'ping'];
+const inRoom = () => !S || S.config.mode === 'host' || ['connected', 'reconnecting'].includes(S.status.state);
+function syncRoomPages() {
+  const show = inRoom();
+  document.querySelectorAll('#subtabs button').forEach(b => { if (ROOM_PAGES.includes(b.dataset.sub)) b.hidden = !show; });
+  if (!show && ROOM_PAGES.includes(tab)) { setTab('room'); return true; }
+  return false;
+}
 const groupOf = t => Object.keys(PAGES).find(g => PAGES[g].pages.some(([id]) => id === t));
 
 function setTab(t) {
   if (PAGES[t]) t = PAGES[t].home || PAGES[t].pages[0][0]; // a tab always opens on its home page
+  if (ROOM_PAGES.includes(t) && !inRoom()) t = 'room'; // not in a room yet: start there
   const prev = tab;
   tab = t;
   if (prev === 'room' && t !== 'room') stopPhone();
@@ -297,6 +309,7 @@ function setTab(t) {
     nav.replaceChildren(...PAGES[group].pages.map(([id, name]) => el('button', { 'data-sub': id }, name)));
     alertCounts();
   }
+  syncRoomPages();
   document.querySelectorAll('#subtabs button').forEach(b => {
     b.classList.toggle('active', b.dataset.sub === t);
     b.setAttribute('aria-current', b.dataset.sub === t ? 'page' : 'false');
@@ -425,9 +438,45 @@ function kickButton(p) {
     act('/api/host', { action: 'kick', id: p.id }, `${p.name} removed`);
   } });
 }
+// Locking takes about a second to come back in the room's status. Until it
+// does, the button shows a spinner and what it's doing.
+let lockWant = null; // true = locking, false = opening, null = idle
+let lockTimer;
+async function setLock(want) {
+  lockWant = want;
+  clearTimeout(lockTimer);
+  lockTimer = setTimeout(() => {
+    lockWant = null;
+    toast(`The room didn't ${want ? 'lock' : 'open'}. Try again.`, true);
+    render();
+  }, 8000);
+  render();
+  if (!await act('/api/host', { action: want ? 'lock' : 'unlock' })) lockDone();
+}
+function lockDone() {
+  clearTimeout(lockTimer);
+  lockWant = null;
+  render();
+}
+
 function lockBar() {
-  if (!S.running || !S.status.can_admin) return null;
-  const locked = S.status.locked;
+  if (!S.running || !S.status.can_admin) {
+    clearTimeout(lockTimer);
+    lockWant = null;
+    return null;
+  }
+  const locked = !!S.status.locked;
+  if (lockWant === locked) { // it's happened
+    clearTimeout(lockTimer);
+    lockWant = null;
+  }
+  if (lockWant !== null) {
+    const spin = el('span', { class: 'spinner', 'aria-hidden': 'true' });
+    // The page is rebuilt on every update; keep the turn going smoothly.
+    spin.style.animationDelay = -(Date.now() % 800) + 'ms';
+    return el('div', { class: 'row', style: 'margin-top:10px' },
+      el('button', { class: 'btn small lock-btn', disabled: true, 'aria-busy': 'true' }, spin, lockWant ? 'Locking…' : 'Opening…'));
+  }
   // The padlock and the words both show how the room is now; pressing the
   // button switches it, and the tooltip says so.
   const pad = svg('svg', { viewBox: '0 0 24 24', class: 'lock-icon ' + (locked ? 'shut' : 'open'), 'aria-hidden': 'true' });
@@ -438,7 +487,7 @@ function lockBar() {
   return el('div', { class: 'row', style: 'margin-top:10px' },
     el('button', { class: 'btn small lock-btn',
       title: locked ? 'Nobody new can join. Click to open the room to anyone with the join code.' : 'Anyone with the join code can join. Click to lock the room once everyone is in.',
-      onclick: () => act('/api/host', { action: locked ? 'unlock' : 'lock' }) }, pad, locked ? 'Room locked' : 'Room open'));
+      onclick: () => setLock(!locked) }, pad, locked ? 'Room locked' : 'Room open'));
 }
 
 function viewPlayers() {
@@ -600,7 +649,11 @@ function viewNetwork() {
 function joinCodeSection() {
   const jc = S.join_code, link = S.invite;
   return el('div', null,
-    el('h3', { text: 'Your join code' }),
+    el('div', { class: 'code-head' }, el('h3', { text: 'Your join code' }),
+      el('button', { type: 'button', class: 'btn small', text: 'New join code', onclick: async () => {
+        if (!confirm('Make a new join code? The old one stops working for new joins (players already connected stay connected). You\'ll need to text the new code to anyone still joining.')) return;
+        await act('/api/new-code', null, 'New join code created');
+      } })),
     jc ? el('div', { class: 'joincode-box' }, el('span', { class: 'joincode', text: jc }), el('span', { class: 'spacer' }),
         el('button', { type: 'button', class: 'btn', text: 'Copy', onclick: () => navigator.clipboard.writeText(jc).then(() => toast('Join code copied')) }))
       : el('div', { class: 'empty', text: S.join_code_why || 'Press Start to create your join code.' }),
@@ -610,14 +663,9 @@ function joinCodeSection() {
         el('div', { class: 'phone-text' },
           el('b', { text: 'Scan with your phone\'s camera' }),
           el('p', { text: 'Your phone shows the join code. Tap or long-press it to copy, then paste it into a text to your friends.' })))) : null,
-    link ? el('details', { class: 'small' }, el('summary', { text: 'Full link (for pasting, or if you use a domain name)' }),
+    link ? el('details', { class: 'small' }, el('summary', { text: 'Full link' }),
       el('div', { class: 'invite-box' }, el('span', { text: link }), el('span', { class: 'spacer' }),
-        el('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Link copied')) }))) : null,
-    el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'btn small', text: 'New join code', onclick: async () => {
-        if (!confirm('Make a new join code? The old one stops working for new joins (players already connected stay connected). You\'ll need to text the new code to anyone still joining.')) return;
-        await act('/api/new-code', null, 'New join code created');
-      } })));
+        el('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Link copied')) }))) : null);
 }
 
 function reachCard() {
@@ -697,11 +745,12 @@ function buildRoomForm() {
       } catch (_) { /* ignore */ }
     }, 350);
   };
+  const phone = phoneBox();
   const joinBox = el('div', { id: 'join-box' },
     field('Join code', el('input', { type: 'text', id: 'f-invite', class: 'mono code-input', value: c.invite || '', placeholder: 'e.g. KQM4-XPA9-FDRW-T3HX',
       autocomplete: 'off', spellcheck: 'false', oninput: checkCode })),
     codeMsg,
-    phoneBox());
+    phone.node);
   setTimeout(checkCode, 0);
   const code = el('div', { class: 'code-slot' }); // your join code, refreshed by renderRoom
   const saveBtn = el('button', { type: 'button', class: 'btn', text: 'Save', disabled: true, onclick: saveRoom });
@@ -714,6 +763,7 @@ function buildRoomForm() {
   const sync = () => {
     const host = form.querySelector('input[name=mode]:checked').value === 'host';
     joinBox.hidden = host;
+    phone.show(!host);
     // One button, like Settings: grey with nothing to save, green once
     // something changed. Every room setting is read when the client starts,
     // so while it runs, saving also restarts it, and the label says so.
@@ -733,8 +783,7 @@ function buildRoomForm() {
   };
   form.addEventListener('input', sync);
   form.addEventListener('change', sync);
-  // The phone QR code still works in the demo (the phone is told it can't join).
-  if (S.app.demo) form.querySelectorAll('input,select,textarea,button:not(.phone-box button)').forEach(n => (n.disabled = true));
+  if (S.app.demo) form.querySelectorAll('input,select,textarea,button').forEach(n => (n.disabled = true));
   const node = el('div', null,
     S.app.demo ? el('p', { class: 'demo-banner', text: 'Room settings are read-only in demo mode.' }) : '',
     form, live);
@@ -748,51 +797,72 @@ function roomLive() {
 }
 
 // ---------- phone handoff ----------
-// "Paste from my phone": a QR code that opens a one-box page on the phone,
-// served by this PC over the home Wi-Fi (web/phone.go). The player pastes
-// the join code their friend texted, and this PC joins that room.
+// While "Join a room" shows, so does a QR code that opens a one-box page on
+// the phone, served by this PC over the home Wi-Fi (web/phone.go). The
+// player pastes the join code their friend texted, and this PC joins.
+let phoneOn = false; // this page wants the QR code open
 let phonePoll = null;
+let phoneReq = Promise.resolve(); // on/off requests, one after another
 
+function setPhone(on) {
+  const r = phoneReq.then(() => api('/api/phone', { on }));
+  phoneReq = r.catch(() => {});
+  return r;
+}
+
+// phoneBox returns the box and show(bool), which opens or closes the QR code.
 function phoneBox() {
-  const box = el('div', { class: 'phone-box' });
-  const closed = () => box.replaceChildren(
-    el('button', { type: 'button', class: 'btn small phone-open', onclick: open }, qrIcon(), 'Paste the code from my phone'));
+  const node = el('div', { class: 'phone-box' });
+  let shown = false;
+  if (onPhone) return { node, show() {} }; // already on the phone: just paste
   async function open() {
+    phoneOn = true;
+    clearInterval(phonePoll);
     let st;
-    try { st = await api('/api/phone', { on: true }); } catch (e) { toast(e.message, true); return; }
-    box.replaceChildren(el('div', { class: 'phone-panel' },
+    try { st = await setPhone(true); } catch (e) {
+      if (shown) node.replaceChildren(el('p', { class: 'muted small', text: 'No QR code for your phone: ' + e.message }));
+      return;
+    }
+    if (!shown || !phoneOn) return; // closed meanwhile
+    node.replaceChildren(el('div', { class: 'phone-panel' },
       qrSvg(st.qr),
       el('div', { class: 'phone-text' },
-        el('b', { text: 'Scan with your phone\'s camera' }),
+        el('b', { text: 'Code on your phone? Scan this' }),
         el('p', { text: 'Then paste the join code from your messages, and this PC joins the room.' }),
-        el('p', { class: 'muted small', text: `Your phone must be on the same Wi-Fi as this PC. Page won't open? Allow xChaos through the firewall on private networks. It opens ${st.network}.` }),
-        el('button', { type: 'button', class: 'btn small', text: 'Close', onclick: () => { stopPhone(); closed(); } }))));
+        el('p', { class: 'muted small', text: `Your phone must be on the same Wi-Fi as this PC. Page won't open? Allow xChaos through the firewall on private networks. It opens ${st.network}.` }))));
     clearInterval(phonePoll);
-    phonePoll = setInterval(async () => {
+    const poll = phonePoll = setInterval(async () => {
       let p;
       try { p = await (await fetch('/api/phone-state')).json(); } catch (_) { return; }
+      if (phonePoll !== poll) return;
       if (p.done) {
-        stopPhone();
+        clearInterval(poll);
         toast(p.done === 'joining' ? 'Got the code from your phone. Joining…' : 'Got the code from your phone, but ' + p.done.replace(/^saved, but /, ''), p.done !== 'joining');
+        await new Promise(r => setTimeout(r, 1000)); // let the phone get its answer
         // Rebuild the form around the code the phone saved.
         try { S.config = (await (await fetch('/api/state')).json()).config; } catch (_) { /* next poll */ }
+        if (phonePoll !== poll || !phoneOn) return;
         roomForm = null;
         render();
-      } else if (!p.on) {
-        clearInterval(phonePoll);
-        box.replaceChildren(el('p', { class: 'muted small', text: 'The QR code expired. ' }), el('button', { type: 'button', class: 'btn small', text: 'Show a new one', onclick: open }));
+      } else if ((!p.on || p.url !== st.url) && !document.hidden) {
+        open(); // expired: show a fresh one
       }
     }, 1500);
   }
-  closed();
-  return box;
+  return { node, show(on) {
+    if (on === shown) return;
+    shown = on;
+    if (on) open();
+    else { stopPhone(); node.replaceChildren(); }
+  } };
 }
 
 function stopPhone() {
-  if (phonePoll === null) return;
+  if (!phoneOn) return;
+  phoneOn = false;
   clearInterval(phonePoll);
   phonePoll = null;
-  api('/api/phone', { on: false }).catch(() => {});
+  setPhone(false).catch(() => {});
 }
 
 // A QR code for short text, fetched once per text and kept.

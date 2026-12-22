@@ -425,7 +425,8 @@ details.brands td { white-space: normal; }
 /* ---------- join code + reach on the Host tab ---------- */
 .joincode { font-family: var(--mono); font-size: clamp(19px, 5.4vw, 30px); font-weight: 700; letter-spacing: 2px; color: var(--accent); }
 /* Join code at the top of the Room tab, inside the room box. */
-.code-slot { margin: 14px 0 6px; }
+.code-slot details { margin-top: 12px; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 /* A button in a field grid, lined up with the inputs beside it. */
 .field-btn { display: flex; align-items: flex-end; padding-bottom: 6px; }
 .code-slot:empty, .code-slot[hidden] { display: none; }
@@ -446,8 +447,11 @@ input.code-input::placeholder { text-transform: none; letter-spacing: normal; fo
 
 /* Lock / Open room: a padlock that shows the room's state now. */
 .btn.lock-btn { display: inline-flex; align-items: center; gap: 6px; }
+.btn.lock-btn[aria-busy] { opacity: 1; color: var(--text); cursor: progress; } /* working, not unavailable */
 .lock-icon { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .lock-icon .keyhole { fill: currentColor; stroke: none; }
+.spinner { width: 15px; height: 15px; flex: none; border: 2px solid rgba(255, 255, 255, .18); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .lock-icon.open { color: var(--good); }
 .lock-icon.shut { color: var(--warn); }
 

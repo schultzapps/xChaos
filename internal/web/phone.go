@@ -7,8 +7,9 @@ package web
 // It is a separate little server, apart from the console, so a phone can
 // only ever hand over a join code: it can't reach settings, kick players or
 // anything else.
-//   - Off until the player opens the QR code, and off again after a join,
-//     after 10 minutes, or when they close it.
+//   - On only while the console shows "Join a room", and off again after a
+//     join, after 10 minutes, or when the player leaves that page. If the
+//     page is still showing, the console asks for a new one (new key).
 //   - Listens only on the PC's private home-network address (192.168.x.x,
 //     10.x.x.x, 172.16-31.x.x), never on a public one.
 //   - Every request needs a fresh random key. The QR link carries it after

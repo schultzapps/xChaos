@@ -50,8 +50,8 @@ You can turn it off in Settings and forward the port by hand instead.
 - A strict Content-Security-Policy is set, framing is refused, and nothing is loaded from the internet.
 - Gamertags and everything else other players send are shown as plain text, never as HTML.
 
-**Pasting a join code from your phone** (Overview › Room › *Paste the code from my phone*) opens a second, tiny page that your phone reaches over your home Wi-Fi:
-- It's off until you press the button, and closes after one join, after 10 minutes, when you press Close, or when you leave Overview › Room.
+**Pasting a join code from your phone** (the QR code on Overview › Room, under *Join a room*) opens a second, tiny page that your phone reaches over your home Wi-Fi:
+- It's open only while *Join a room* is showing, and closes after a join, when you leave Overview › Room or switch to *Create a room*, or after 10 minutes. If the page is still showing then, a new QR code with a new key replaces it.
 - It listens only on your PC's private home-network address (192.168.x.x, 10.x.x.x, 172.16–31.x.x) and refuses to start on a public one.
 - It can only accept a join code: it can't reach your settings, kick players or anything else in the console.
 - The QR code carries a fresh random key, needed for every request; 20 wrong keys close the page. The same `Host` check, headers and Content-Security-Policy apply as on the console.
